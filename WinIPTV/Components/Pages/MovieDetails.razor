@@ -1,0 +1,550 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/movies/{MovieId:int}"
+@using Microsoft.Extensions.Logging
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inherits StateAwareBasePage
+@inject ICrudRepository<VodStream> VodStreamsRepo
+@inject IXtreamService XtreamService
+@inject ITmdbMetadataService TmdbMetadataService
+@inject ISnackbar SnackbarService
+@inject ILogger<MovieDetails> Logger
+@inject IStringLocalizer<AppStrings> L
+
+<PageTitle>@PageTitle</PageTitle>
+
+<MudPaper Elevation="6" Class="pa-1">
+	<div class="movie-detail-shell" style="@BackdropStyle">
+		<div class="movie-detail-backdrop-overlay"></div>
+		<div class="movie-detail-content">
+			<div class="movie-detail-button-bar">
+				<MudTooltip Text="@L["Media_BackToMovies"]">
+					<MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
+								   Color="Color.Inherit"
+								   Size="Size.Medium"
+								   OnClick="@BackToMovies"
+								   aria-label="@L["Media_BackToMovies"]" />
+				</MudTooltip>
+			</div>
+
+			@if (_isLoading)
+			{
+				<div class="movie-detail-status">
+					<div class="movie-detail-loading">
+						<MudProgressCircular Indeterminate="true"
+											 Size="Size.Large"
+											 Class="movie-detail-loading-progress" />
+						<MudText Typo="Typo.body2" Class="movie-detail-loading-text">@L["Media_LoadingMovieDetails"]</MudText>
+					</div>
+				</div>
+			}
+			else if (_movie is null)
+			{
+				<div class="movie-detail-status">
+					<MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+						@L["Media_MovieNotFound"]
+					</MudAlert>
+				</div>
+			}
+			else
+			{
+				<div class="movie-detail-hero">
+					<div class="movie-detail-poster-frame">
+						@if (!string.IsNullOrWhiteSpace(PosterUrl))
+						{
+							<img class="movie-detail-poster" src="@PosterUrl" alt="@MovieTitle" />
+						}
+						else
+						{
+							<div class="movie-detail-poster movie-detail-poster-missing">
+								<MudIcon Icon="@Icons.Material.Filled.Movie" Size="Size.Large" />
+							</div>
+						}
+					</div>
+
+					<div class="movie-detail-copy">
+						@if (!string.IsNullOrWhiteSpace(ClearLogoUrl))
+						{
+							<img class="movie-detail-logo" src="@ClearLogoUrl" alt="@MovieTitle" />
+						}
+						else
+						{
+							<MudText Typo="Typo.h4" Class="movie-detail-title">@MovieTitle</MudText>
+						}
+
+						@if (Facts.Any())
+						{
+							<div class="movie-detail-facts">
+								@foreach (var fact in Facts)
+								{
+									@if (!string.IsNullOrWhiteSpace(fact.Icon))
+									{
+										<MudChip T="string"
+												 Size="Size.Small"
+												 Variant="Variant.Filled"
+												 Icon="@fact.Icon"
+												 Class="movie-detail-fact-chip">@fact.Text</MudChip>
+									}
+									else
+									{
+										<span class="movie-detail-fact-text">@fact.Text</span>
+									}
+								}
+							</div>
+						}
+
+						<div class="movie-detail-actions">
+							<MudButton Variant="Variant.Filled"
+									   Color="Color.Primary"
+									   StartIcon="@Icons.Material.Filled.PlayArrow"
+									   OnClick="@OnPlayClicked">@L["Common_Play"]</MudButton>
+							@if (CanResume)
+							{
+								<MudButton Variant="Variant.Filled"
+										   Color="Color.Secondary"
+										   StartIcon="@Icons.Material.Filled.RestartAlt"
+										   OnClick="@OnResumeClicked">@L["Common_Resume"]</MudButton>
+							}
+							@if (!string.IsNullOrWhiteSpace(TrailerUrl))
+							{
+								<MudButton Variant="Variant.Filled"
+										   Color="Color.Secondary"
+										   StartIcon="@Icons.Material.Filled.Movie"
+										   Href="@TrailerUrl"
+										   Target="_blank">@L["Media_Trailer"]</MudButton>
+							}
+							<MudTooltip Text="@FavoriteTitle">
+								<MudIconButton Icon="@FavoriteIcon"
+											   Color="@FavoriteColor"
+											   Variant="Variant.Text"
+											   DropShadow="false"
+											   OnClick="@ToggleFavoriteAsync"
+											   aria-label="@FavoriteTitle" />
+							</MudTooltip>
+							@if (_movie.IsViewed)
+							{
+								<MudTooltip Text="@L["Common_Viewed"]">
+									<span class="movie-detail-viewed-indicator">
+										<MudIcon Icon="@Icons.Material.Filled.CheckCircle"
+												 Color="Color.Success"
+												 Size="Size.Medium"
+												 Class="movie-detail-viewed-icon" />
+									</span>
+								</MudTooltip>
+							}
+						</div>
+
+						@if (!string.IsNullOrWhiteSpace(PlotText))
+						{
+							<MudText Typo="Typo.body1" Class="movie-detail-plot">@PlotText</MudText>
+						}
+						else
+						{
+							<MudText Typo="Typo.body1" Class="movie-detail-plot muted">@L["Media_NoPlotInformation"]</MudText>
+						}
+					</div>
+				</div>
+
+				@if (_credits.Count > 0)
+				{
+					<section class="movie-detail-cast">
+						<MudText Typo="Typo.h6" Class="movie-detail-section-title">@L["Media_CastAndCrew"]</MudText>
+						<div class="movie-detail-cast-carousel">
+							@if (ShowCastLeftButton)
+							{
+								<MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+											   Color="Color.Default"
+											   Variant="Variant.Filled"
+											   Class="movie-detail-cast-arrow movie-detail-cast-arrow-left"
+											   OnClick="@(() => ScrollCastAsync(-1))"
+											   aria-label="@L["Media_ScrollCastLeft"]" />
+							}
+							<div id="@CastListElementId" class="movie-detail-cast-list">
+								@foreach (var credit in _credits)
+								{
+									<div class="movie-detail-credit">
+										@if (!string.IsNullOrWhiteSpace(credit.ImageUrl))
+										{
+											<img class="movie-detail-credit-image" src="@NormalizePortraitUrl(credit.ImageUrl)" alt="@credit.Name" />
+										}
+										else
+										{
+											<div class="movie-detail-credit-image movie-detail-credit-missing">
+												<MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Medium" />
+											</div>
+										}
+										<div class="movie-detail-credit-name">@credit.Name</div>
+										@if (!string.IsNullOrWhiteSpace(credit.Role))
+										{
+											<div class="movie-detail-credit-role">@credit.Role</div>
+										}
+									</div>
+								}
+							</div>
+							@if (ShowCastRightButton)
+							{
+								<MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+											   Color="Color.Default"
+											   Variant="Variant.Filled"
+											   Class="movie-detail-cast-arrow movie-detail-cast-arrow-right"
+											   OnClick="@(() => ScrollCastAsync(1))"
+											   aria-label="@L["Media_ScrollCastRight"]" />
+							}
+						</div>
+					</section>
+				}
+			}
+		</div>
+	</div>
+</MudPaper>
+
+@code {
+	[Parameter] public int MovieId { get; set; }
+
+	private VodStream? _movie;
+	private VodInfo? _vodInfo;
+	private TmdbMovieMetadata? _tmdbMetadata;
+	private bool _isLoading = true;
+	private List<VodCredit> _credits = [];
+	private bool _canScrollCast;
+	private bool _isCastAtStart = true;
+	private bool _isCastAtEnd = true;
+	private const string CastListElementId = "movieDetailCastList";
+	private const int CastScrollOffset = 450;
+
+	protected override string PageTitle => L["Media_Movie"];
+	protected override string PageUrl => MovieId > 0 ? $"/movies/{MovieId}" : "/movies";
+
+	private VodInfoDetails Details => _vodInfo?.Details ?? new VodInfoDetails();
+	private string MovieTitle => FirstNonEmpty(Details.Title, _movie?.Name, _tmdbMetadata?.Title) ?? L["Media_Movie"].Value;
+	private string? PosterUrl => FirstNonEmpty(Details.PosterUrl, _movie?.StreamIcon);
+	private string? ClearLogoUrl => NormalizeImageUrl(FirstNonEmpty(Details.ClearLogoUrl, _tmdbMetadata?.ClearLogoUrl));
+	private string? BackdropUrl => NormalizeImageUrl(FirstNonEmpty(Details.BackdropUrl, _tmdbMetadata?.BackdropUrl));
+	private string? PlotText => FirstNonEmpty(Details.PlotText, _tmdbMetadata?.Overview);
+	private string? TrailerUrl => FirstNonEmpty(Details.TrailerUrl, _tmdbMetadata?.TrailerUrl);
+	private string? UserScoreText => _tmdbMetadata?.UserScore is > 0
+		? L["Media_UserScore", Math.Round(_tmdbMetadata.UserScore.Value * 10)].Value
+		: null;
+	private string? CertificationText => string.IsNullOrWhiteSpace(_tmdbMetadata?.Certification)
+		? null
+		: _tmdbMetadata.Certification;
+	private string? ReleaseYearText => FirstNonEmpty(GetReleaseYear(Details.ReleaseDate), _movie?.ReleaseYear, _tmdbMetadata?.ReleaseYear);
+	private string? GenreText => FirstNonEmpty(Details.Genre, _tmdbMetadata?.GenreText);
+	private int? RuntimeMinutes => GetRuntimeMinutes();
+	private string? RuntimeText => RuntimeMinutes is { } runtimeMinutes
+		? FormatRuntime(runtimeMinutes)
+		: null;
+	private string? EndsAtText => RuntimeMinutes is { } runtimeMinutes
+		? L["Media_EndsAt", DateTime.Now.AddMinutes(runtimeMinutes).ToString("HH:mm")].Value
+		: null;
+	private IEnumerable<MovieFact> Facts
+	{
+		get
+		{
+			if (UserScoreText is not null)
+			{
+				yield return new MovieFact(UserScoreText, Icons.Material.Filled.Star);
+			}
+
+			if (CertificationText is not null)
+			{
+				yield return new MovieFact(CertificationText, Icons.Material.Filled.VerifiedUser);
+			}
+
+			foreach (var text in new[] { ReleaseYearText, GenreText, RuntimeText, EndsAtText })
+			{
+				if (!string.IsNullOrWhiteSpace(text))
+				{
+					yield return new MovieFact(text);
+				}
+			}
+		}
+	}
+	private string FavoriteIcon => _movie?.IsFavorite == true ? Icons.Material.Filled.Favorite : Icons.Material.Outlined.FavoriteBorder;
+	private Color FavoriteColor => _movie?.IsFavorite == true ? Color.Error : Color.Default;
+	private string FavoriteTitle => _movie?.IsFavorite == true ? L["Common_RemoveFavorite"] : L["Common_AddFavorite"];
+	private bool CanResume => VodMovieProgressService.CanResume(_movie);
+	private string BackdropStyle => BuildBackdropStyle(BackdropUrl);
+	private bool ShowCastLeftButton => _canScrollCast && !_isCastAtStart;
+	private bool ShowCastRightButton => _canScrollCast && !_isCastAtEnd;
+
+	protected override async Task OnInitializedAsync()
+	{
+		await LoadMovieAsync();
+	}
+
+	protected override async Task OnAfterRenderingAsync(bool firstRender)
+	{
+		await RefreshCastScrollStateAsync();
+	}
+
+	protected override void OnViewResizing()
+	{
+		_ = InvokeAsync(RefreshCastScrollStateAsync);
+	}
+
+	private async Task LoadMovieAsync()
+	{
+		_isLoading = true;
+		try
+		{
+			var serviceId = AppState.CurrentService?.Id ?? 0;
+			_movie = VodStreamsRepo.StreamAllAsync()
+				.FirstOrDefault(movie => movie.Id == MovieId && movie.IptvServiceAccountId == serviceId);
+			if (_movie is null)
+			{
+				return;
+			}
+
+			AppState.VodStreamSelection.Stream = _movie;
+
+			var result = await XtreamService.GetVodInfoAsync(_movie);
+			if (result.Success)
+			{
+				_vodInfo = result.Value;
+			}
+			else if (result.Failure)
+			{
+				Logger.LogWarning("Movie metadata request failed for movie {MovieId}: {ResultMessage}", _movie.StreamId, result.ResultMessage);
+			}
+
+			var providerCredits = Details.Credits;
+			_tmdbMetadata = await TmdbMetadataService.GetMovieMetadataAsync(
+				FirstNonEmpty(Details.Title, _movie.Name) ?? _movie.Name,
+				FirstNonEmpty(GetReleaseYear(Details.ReleaseDate), _movie.ReleaseYear),
+				providerCredits,
+				Details.TmdbId);
+			_credits = (_tmdbMetadata?.Credits ?? providerCredits).ToList();
+		}
+		finally
+		{
+			_isLoading = false;
+		}
+	}
+
+	private void BackToMovies()
+	{
+		AppState.NavigateTo("/movies");
+	}
+
+	private void OnPlayClicked()
+	{
+		if (_movie is null)
+		{
+			return;
+		}
+
+		AppState.NavigateTo($"/movies/{_movie.Id}/play/start");
+	}
+
+	private void OnResumeClicked()
+	{
+		if (_movie is null || !CanResume)
+		{
+			return;
+		}
+
+		AppState.NavigateTo($"/movies/{_movie.Id}/play/resume");
+	}
+
+	private async Task ScrollCastAsync(int direction)
+	{
+		await JS.InvokeVoidAsync(
+			"scrollHelper.scrollByLeft",
+			CastListElementId,
+			direction * CastScrollOffset);
+		await Task.Delay(280);
+		await RefreshCastScrollStateAsync();
+	}
+
+	private async Task RefreshCastScrollStateAsync()
+	{
+		if (_credits.Count <= 1)
+		{
+			SetCastScrollState(canScroll: false, atStart: true, atEnd: true);
+			return;
+		}
+
+		var state = await JS.InvokeAsync<HorizontalScrollState>(
+			"scrollHelper.getHorizontalScrollState",
+			CastListElementId);
+		SetCastScrollState(state.CanScroll, state.AtStart, state.AtEnd);
+	}
+
+	private void SetCastScrollState(bool canScroll, bool atStart, bool atEnd)
+	{
+		if (_canScrollCast == canScroll
+			&& _isCastAtStart == atStart
+			&& _isCastAtEnd == atEnd)
+		{
+			return;
+		}
+
+		_canScrollCast = canScroll;
+		_isCastAtStart = atStart;
+		_isCastAtEnd = atEnd;
+		_ = InvokeAsync(StateHasChanged);
+	}
+
+	private async Task ToggleFavoriteAsync()
+	{
+		if (_movie is null)
+		{
+			return;
+		}
+
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		var persistedMovie = await VodStreamsRepo.GetByIdAsync(_movie.Id);
+		if (persistedMovie is null || persistedMovie.IptvServiceAccountId != serviceId)
+		{
+			return;
+		}
+
+		persistedMovie.IsFavorite = !persistedMovie.IsFavorite;
+		await VodStreamsRepo.ReplaceAsync(persistedMovie);
+		_movie.IsFavorite = persistedMovie.IsFavorite;
+
+		if (AppState.VodStreamSelection.Stream?.Id == _movie.Id)
+		{
+			AppState.VodStreamSelection.Stream.IsFavorite = _movie.IsFavorite;
+		}
+	}
+
+	private static string? NormalizeImageUrl(string? value)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return null;
+		}
+
+		value = value.Trim();
+		if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+			|| value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			return value;
+		}
+
+		if (value.StartsWith('/'))
+		{
+			return $"https://image.tmdb.org/t/p/w500{value}";
+		}
+
+		return value;
+	}
+
+	private static string? NormalizePortraitUrl(string? value)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return null;
+		}
+
+		value = value.Trim();
+		if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+			|| value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			return value;
+		}
+
+		if (value.StartsWith('/'))
+		{
+			return $"https://image.tmdb.org/t/p/w185{value}";
+		}
+
+		return value;
+	}
+
+	private static string BuildBackdropStyle(string? backdropUrl)
+	{
+		if (string.IsNullOrWhiteSpace(backdropUrl))
+		{
+			return string.Empty;
+		}
+
+		var escapedUrl = backdropUrl.Replace("'", "%27", StringComparison.Ordinal);
+        // Backdrop main transparency
+        // Too dark
+		//return $"background-image: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.82)), url('{escapedUrl}');";
+        // Too light
+        //return $"background-image: linear-gradient(rgba(0, 0, 0, 0.58), rgba(0, 0, 0, 0.70)), url('{escapedUrl}');";
+        return $"background-image: linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.76)), url('{escapedUrl}');";
+	}
+
+	private static string? FirstNonEmpty(params string?[] values) =>
+		values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim();
+
+	private int? GetRuntimeMinutes()
+	{
+		if (Details.DurationSeconds is > 0)
+		{
+			return (int)Math.Ceiling(Details.DurationSeconds.Value / 60d);
+		}
+
+		if (_movie?.DurationSeconds is > 0)
+		{
+			return (int)Math.Ceiling(_movie.DurationSeconds.Value / 60d);
+		}
+
+		var parsedDuration = ParseDurationMinutes(Details.Duration);
+		return parsedDuration ?? _tmdbMetadata?.RuntimeMinutes;
+	}
+
+	private static int? ParseDurationMinutes(string? duration)
+	{
+		if (string.IsNullOrWhiteSpace(duration))
+		{
+			return null;
+		}
+
+		duration = duration.Trim();
+		if (int.TryParse(duration, out var plainMinutes) && plainMinutes > 0)
+		{
+			return plainMinutes;
+		}
+
+		if (TimeSpan.TryParse(duration, out var timeSpan) && timeSpan.TotalMinutes > 0)
+		{
+			return (int)Math.Ceiling(timeSpan.TotalMinutes);
+		}
+
+		return null;
+	}
+
+	private static string FormatRuntime(int runtimeMinutes)
+	{
+		var hours = runtimeMinutes / 60;
+		var minutes = runtimeMinutes % 60;
+		if (hours == 0)
+		{
+			return $"{minutes}m";
+		}
+
+		return minutes == 0
+			? $"{hours}h"
+			: $"{hours}h {minutes}m";
+	}
+
+	private static string? GetReleaseYear(string? releaseDate)
+	{
+		if (string.IsNullOrWhiteSpace(releaseDate) || releaseDate.Length < 4)
+		{
+			return null;
+		}
+
+		return releaseDate[..4];
+	}
+
+	private sealed class HorizontalScrollState
+	{
+		public bool CanScroll { get; set; }
+		public bool AtStart { get; set; }
+		public bool AtEnd { get; set; }
+	}
+
+	private sealed record MovieFact(string Text, string? Icon = null);
+}

@@ -1,0 +1,298 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using System.Text
+@using MudBlazor
+@using MudBlazor.Utilities
+@using WinIPTV.Services
+@using WinIPTV.Themes
+@implements IDisposable
+@inject ThemeService ThemeService
+@inject AppState AppState
+@inject ISnackbar SnackbarService
+@inject IStringLocalizer<AppStrings> L
+
+<div class="card-wrapper">
+    <MudCard Outlined="false"
+             Elevation="4"
+             Class="@(GetSelectorClass())"
+             Style=@(GetSelectorStyle())
+			 @onmouseover="@OnMouseOver"
+			 @onmouseout="@OnMouseOut"
+             @onclick="@OnMainClick">
+        <MudCardContent Class="d-flex flex-column align-items-center justify-center p-4">
+            <MudStack Row="false">
+				<MudStack Row="true" Justify="@Justify.Center">
+					<MudIcon Color="@ContentColor" Style="width: 5.5vw; height: 5.5vw;" Icon="@Icon" />
+				</MudStack>
+				<MudStack Row="true" Justify="@Justify.Center">
+					<MudSpacer />
+					<MudText Color="@ContentColor" Style="font-size: 5.0vh; font-weight: 500;">@Label</MudText>
+					<MudSpacer />
+				</MudStack>
+                @if (_isRefreshing)
+                {
+					<MudStack Row="true" Justify="@Justify.Center">
+						<MudSpacer />
+						<MudProgressLinear Indeterminate="true"
+										   Color="@ContentColor"
+										   Size="@Size.Medium"
+										   Rounded="true"
+										   Class="mt-5"
+										   Style="width: 100%;" />
+						<MudSpacer/>
+					</MudStack>
+                }
+				<MudStack Row="true" Justify="@Justify.Center">
+					<MudBadge Dot="false"
+							  Overlap="false"
+							  Content="@ElapsedDisplay"
+							  Color="@BadgeColor"
+							  Class="mb-2"
+							  Origin="@Origin.BottomCenter"
+							  Bordered="false"
+							  Visible="@(!string.IsNullOrEmpty(ElapsedDisplay) && !_isRefreshing)">
+						<MudButton Variant="@Variant.Filled"
+								   Color="@ContentColor"
+								   Size="@Size.Large"
+								   StartIcon="@Icons.Material.Filled.Refresh"
+								   Class="mt-5"
+								   OnClick="TriggerRefresh"
+								   Disabled="@_isRefreshing"
+								   hidden="@_isRefreshing">@L["Common_Update"]</MudButton>
+					</MudBadge>
+				</MudStack>
+			</MudStack>
+        </MudCardContent>
+    </MudCard>
+</div>
+
+<style>
+    .card-wrapper {
+        display: inline-block; /* important to let it shrink/scale */
+        transition: transform 0.1s ease-in-out;
+        margin-left: 1.3vw;
+        margin-right: 1.3vw;
+    }
+
+    .card-wrapper:hover {
+        transform: scale(1.05);
+    }
+
+    .card-wrapper:active {
+        transform: scale(0.97);
+    }
+
+    .stream_selector-card {
+		border-radius: 16px;
+        width: 25vw;
+        height: 48vh;
+        min-width: 180px;
+        max-width: 450px;
+        transition: all 1.0s ease-in-out;
+        user-select: none;
+    }
+</style>
+
+@code {
+
+    private bool _isRefreshing = false;
+    private bool _isMouseOver = false;
+    private MudTheme _theme = default!;
+
+    private const string _classDefault = "stream_selector-card";
+
+    private string ElapsedDisplay =>
+        LastRefreshed is null
+            ? ""
+            : FormatElapsed(DateTime.Now - LastRefreshed.Value);
+
+    private Color BadgeColor =>
+        LastRefreshed is null
+            ? Color.Default
+            : GetFreshnessColor(DateTime.Now - LastRefreshed.Value);
+
+    private static Color GetFreshnessColor(TimeSpan elapsed) =>
+        elapsed.TotalMinutes switch
+        {
+            <= 1440 => Color.Success,
+            <= 2880 => Color.Warning,
+            _ => Color.Error
+        };
+
+    private string GetSelectorClass()
+    {
+        return Animate ? $"{_classDefault} animated-card" : _classDefault;
+    }
+
+    private string GetSelectorStyle()
+    {
+        var style = "cursor: pointer; transition: transform 0.1s ease-in-out;";
+        var contentColor = ContentColor.ToMudColor(ThemeService.CurrentTheme, ThemeService.IsDarkMode);
+
+        if (ThemeService.IsDarkMode)
+        {
+            // if (string.IsNullOrEmpty(DarkBackgroundColor))
+            // {
+            // DarkBackgroundColor =
+            // 	Color.Transparent
+            // 	.ToMudColor(ThemeService.CurrentTheme, ThemeService.IsDarkMode).Value;
+            DarkBackgroundColor = ThemeService.CurrentTheme.PaletteDark.BackgroundGray.Value;
+            // }
+            if (_isMouseOver || _isRefreshing)
+            {
+                var highlightColor = contentColor.Value;
+                style += $" box-shadow: 0px 0px 0.6vw 0.6vw {highlightColor};";
+                style += $" background-color: {DarkBackgroundColor};";
+            }
+            else
+            {
+                style += $" background-color: {DarkBackgroundColor.ToMudColor().ColorLighten(0.1d)};";
+            }
+        }
+        else
+        {
+            // if (string.IsNullOrEmpty(LightBackgroundColor))
+            // {
+            // LightBackgroundColor =
+            // 	Color.Transparent
+            // 	.ToMudColor(ThemeService.CurrentTheme, ThemeService.IsDarkMode).Value;
+            LightBackgroundColor = ThemeService.CurrentTheme.PaletteLight.BackgroundGray.Value;
+            // }
+            if (_isMouseOver || _isRefreshing)
+            {
+                var highlightColor = contentColor.Value;
+                style += $" box-shadow: 0px 0px 0.6vw 0.6vw {highlightColor};";
+                style += $" background-color: {LightBackgroundColor};";
+            }
+            else
+            {
+                style += $" background-color: {LightBackgroundColor.ToMudColor().ColorLighten(-0.1d)};";
+            }
+        }
+        if (Animate)
+        {
+            style += $" animation-delay: {AnimationDelay}s; ";
+        }
+
+        return style;
+    }
+
+    [Parameter]
+    public bool Animate { get; set; } = false;
+
+    [Parameter]
+    public float AnimationDelay { get; set; } = 0f;
+
+    [Parameter]
+    public string Icon { get; set; } = Icons.Material.Filled.Tv;
+
+    [Parameter]
+    public string Label { get; set; } = "";
+
+    [Parameter]
+    public string NavigateTo { get; set; } = "/";
+
+    [Parameter]
+    public EventCallback OnRefresh { get; set; }
+
+    [Parameter]
+    public DateTime? LastRefreshed { get; set; }
+
+    [Parameter]
+    public string? DarkBackgroundColor { get; set; }
+
+    [Parameter]
+    public string? LightBackgroundColor { get; set; }
+
+    [Parameter]
+    public Color ContentColor { get; set; }
+
+    protected override void OnInitialized()
+    {
+        ThemeService.OnThemeChanged += OnThemeChanged;
+        _theme = ThemeService.CurrentTheme;
+    }
+
+    private void OnThemeChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task TriggerRefresh(MouseEventArgs e)
+    {
+        if (OnRefresh.HasDelegate)
+        {
+            _isRefreshing = true;
+            StateHasChanged();
+            try
+            {
+                await OnRefresh.InvokeAsync();
+            }
+            finally
+            {
+                _isRefreshing = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private void OnMainClick()
+    {
+        if (!_isRefreshing)
+        {
+            AppState.NavigateTo(NavigateTo);
+        }
+    }
+
+    private void OnMouseOver(MouseEventArgs args)
+    {
+        _isMouseOver = true;
+        StateHasChanged();
+    }
+
+    private void OnMouseOut(MouseEventArgs args)
+    {
+        _isMouseOver = false;
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+		ThemeService.OnThemeChanged -= OnThemeChanged;
+    }
+
+    private string FormatElapsed(TimeSpan elapsed)
+    {
+		StringBuilder sb = new();
+		if (elapsed.Days >= 1)
+		{
+			sb.Append($"{elapsed.Days}d");
+		}
+		if (elapsed.Hours >= 1)
+		{
+			if (sb.Length > 0)
+			{
+				sb.Append(' ');
+			}
+			sb.Append($"{elapsed.Hours}h");
+		}
+		if (elapsed.Minutes >= 1)
+		{
+			if (sb.Length > 0)
+			{
+				sb.Append(' ');
+			}
+			sb.Append($"{elapsed.Minutes}m");
+		}
+		else
+		{
+			sb.Clear();
+			sb.Append(L["Time_Now"]);
+		}
+		return sb.ToString();
+	}
+}

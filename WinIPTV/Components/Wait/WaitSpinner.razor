@@ -1,0 +1,71 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using WinIPTV.Services
+@inject AppState AppState
+
+@if (Visible)
+{
+	<div class="spinner-overlay" style="background-color: @(BackColor)">
+		<div class="spinner-content">
+			@if (ShowAnnotations)
+			{
+				<MudProgressCircular Indeterminate="true"
+									 Color="@Color"
+									 Size="@Size.Large" />
+				@if (!string.IsNullOrWhiteSpace(Message))
+				{
+					<MudText Typo="Typo.h6" Class="mt-4" Color="@Color">
+						@Message
+					</MudText>
+				}
+			}
+		</div>
+	</div>
+}
+
+@code {
+	private CancellationTokenSource? _cts;
+
+	[Parameter]
+	public bool Visible { get; set; }
+
+	[Parameter]
+	public string? Message { get; set; }
+
+	[Parameter]
+	public int DelayBeforeShowing { get; set; } = 0; // milliseconds
+
+	[Parameter]
+	public Color Color { get; set; }
+
+	[Parameter]
+	public string BackColor { get; set; } = "#00000000";
+
+	[Parameter]
+	public bool ShowAnnotations { get; set; } = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _cts?.Cancel(); // Cancel any previous delay
+        _cts = new CancellationTokenSource();
+
+        if (Visible)
+        {
+            if (DelayBeforeShowing > 0)
+            {
+                try
+                {
+                    await Task.Delay(DelayBeforeShowing, _cts.Token);
+                }
+                catch (TaskCanceledException)
+                {
+                    return; // ignore
+                }
+            }
+        }
+    }
+}

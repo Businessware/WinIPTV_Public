@@ -1,0 +1,228 @@
+@using WinIPTV.Components.Forms
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inject IptvServiceAccountManager ServiceAccountManager
+@inject ISnackbar SnackbarService
+@inject IDialogService DialogService
+@inject IStringLocalizer<AppStrings> L
+
+<MudStack Spacing="3" Class="iptv-services-page">
+	<MudStack Row="true" AlignItems="AlignItems.Center" Class="service-page-header">
+		<MudText Typo="Typo.h5">@L["Common_IPTVServices"]</MudText>
+		<MudSpacer />
+		<MudButton StartIcon="@Icons.Material.Filled.Add"
+				   Color="Color.Primary"
+				   Variant="Variant.Filled"
+				   OnClick="StartAdd">@L["Common_AddService"]</MudButton>
+	</MudStack>
+
+	<div class="service-list-scroll">
+		<MudStack Spacing="2">
+			@if (_editingAccount is { Id: 0 })
+			{
+				<MudPaper Class="pa-4" Outlined="true" Elevation="0">
+					<RegistrationForm @key="_editingAccount"
+									  Model="@_editingAccount"
+									  Title="@AddIptvServiceText"
+									  SubmitText="@SaveAndConnectText"
+									  OnSubmit="SaveAsync" />
+				</MudPaper>
+			}
+
+			@if (_accounts.Count == 0)
+			{
+				<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+					@L["Home_NoIptvServices"]
+				</MudAlert>
+			}
+			else
+			{
+				@foreach (var account in _accounts)
+				{
+					<MudPaper Class="pa-3" Outlined="true" Elevation="0">
+						<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+							<MudIcon Icon="@Icons.Material.Filled.LiveTv"
+									 Color="@(account.IsActive ? Color.Primary : Color.Default)" />
+							<MudStack Spacing="0">
+								<MudText Typo="Typo.subtitle1">@account.FriendlyName</MudText>
+								<MudText Typo="Typo.caption">@GetServiceSubtitle(account)</MudText>
+							</MudStack>
+							<MudSpacer />
+							<MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@GetServiceTypeLabel(account)</MudChip>
+							@if (account.IsActive)
+							{
+								<MudChip T="string" Color="Color.Primary" Variant="Variant.Filled">@L["Common_Active"]</MudChip>
+							}
+							<MudButton Size="Size.Small"
+									   Variant="Variant.Text"
+									   StartIcon="@Icons.Material.Filled.Edit"
+									   OnClick="@(() => StartEdit(account))">@L["Common_Edit"]</MudButton>
+							<MudButton Size="Size.Small"
+									   Variant="Variant.Text"
+									   Color="Color.Primary"
+									   StartIcon="@Icons.Material.Filled.SwitchAccount"
+									   Disabled="@account.IsActive"
+									   OnClick="@(() => ConnectAsync(account))">@L["Common_Connect"]</MudButton>
+							<MudButton Size="Size.Small"
+									   Variant="Variant.Text"
+									   Color="Color.Error"
+									   StartIcon="@Icons.Material.Filled.Delete"
+									   OnClick="@(() => DeleteAsync(account))">@L["Common_Delete"]</MudButton>
+						</MudStack>
+					</MudPaper>
+
+					@if (_editingAccount?.Id == account.Id)
+					{
+						<MudPaper Class="pa-4" Outlined="true" Elevation="0">
+							<RegistrationForm @key="_editingAccount"
+											  Model="@_editingAccount"
+											  Title="@EditIptvServiceText"
+											  SubmitText="@SaveAndConnectText"
+											  OnSubmit="SaveAsync" />
+						</MudPaper>
+					}
+				}
+			}
+		</MudStack>
+	</div>
+</MudStack>
+
+<style>
+	.iptv-services-page {
+		height: 100%;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.service-page-header {
+		flex: 0 0 auto;
+	}
+
+	.service-list-scroll {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		padding-right: 4px;
+	}
+</style>
+
+@code {
+
+	private List<IptvServiceAccount> _accounts = [];
+	private IptvServiceAccount? _editingAccount;
+	private string AddIptvServiceText => L["Home_AddIptvService"];
+	private string EditIptvServiceText => L["Home_EditIptvService"];
+	private string SaveAndConnectText => L["Common_SaveAndConnect"];
+
+	protected override async Task OnInitializedAsync()
+	{
+		await LoadAsync();
+	}
+
+	private async Task LoadAsync()
+	{
+		_accounts = await ServiceAccountManager.GetAccountsAsync();
+	}
+
+	private void StartAdd()
+	{
+		_editingAccount = new IptvServiceAccount();
+	}
+
+	private void StartEdit(IptvServiceAccount account)
+	{
+		_editingAccount = Copy(account);
+	}
+
+	private async Task SaveAsync(IptvServiceAccount account)
+	{
+		await ServiceAccountManager.SaveAsync(account);
+		var result = await ServiceAccountManager.ActivateAsync(account.Id);
+		await LoadAsync();
+
+		if (result.Success)
+		{
+			_editingAccount = null;
+			SnackbarService.Add(L["Home_ConnectedToService", account.FriendlyName], Severity.Success);
+		}
+		else
+		{
+			_editingAccount = Copy(account);
+			SnackbarService.Add(L["Home_FailedToConnectToService", account.FriendlyName], Severity.Error);
+		}
+	}
+
+	private async Task ConnectAsync(IptvServiceAccount account)
+	{
+		var result = await ServiceAccountManager.ActivateAsync(account.Id);
+		await LoadAsync();
+		_editingAccount = result.Success ? null : Copy(account);
+
+		SnackbarService.Add(
+			result.Success
+				? L["Home_ConnectedToService", account.FriendlyName]
+				: L["Home_FailedToConnectToService", account.FriendlyName],
+			result.Success ? Severity.Success : Severity.Error);
+	}
+
+	private async Task DeleteAsync(IptvServiceAccount account)
+	{
+		if (!await ConfirmDeleteAsync(account))
+		{
+			return;
+		}
+
+		await ServiceAccountManager.DeleteAsync(account.Id);
+		await LoadAsync();
+		_editingAccount = null;
+		SnackbarService.Add(L["Home_IptvServiceDeleted"], Severity.Success);
+	}
+
+	private async Task<bool> ConfirmDeleteAsync(IptvServiceAccount account)
+	{
+		var confirmed = await DialogService.ShowMessageBoxAsync(
+			new MessageBoxOptions
+			{
+				Title = L["Home_DeleteIptvService"],
+				Message = L["Home_DeleteServiceConfirmation", account.FriendlyName],
+				YesText = L["Common_Delete"],
+				NoText = L["Common_Cancel"]
+			},
+			new DialogOptions
+			{
+				BackdropClick = false,
+				CloseButton = true,
+				CloseOnEscapeKey = true,
+				FullWidth = true,
+				MaxWidth = MaxWidth.Small
+			});
+
+		return confirmed == true;
+	}
+
+	private static IptvServiceAccount Copy(IptvServiceAccount account) =>
+		new()
+		{
+			Id = account.Id,
+			FriendlyName = account.FriendlyName,
+			Username = account.Username,
+			Password = account.Password,
+			ServiceUrl = account.ServiceUrl,
+			ServiceType = account.ServiceType,
+			EpgSourceUrl = account.EpgSourceUrl,
+			IsActive = account.IsActive,
+			CreatedAtUtc = account.CreatedAtUtc,
+			LastAuthenticatedAtUtc = account.LastAuthenticatedAtUtc,
+			LastLiveRefresh = account.LastLiveRefresh
+		};
+
+	private static string GetServiceTypeLabel(IptvServiceAccount account) =>
+		account.ServiceType == IptvServiceType.M3uPlaylist ? "M3U" : "Xtream";
+
+	private string GetServiceSubtitle(IptvServiceAccount account) =>
+		account.ServiceType == IptvServiceType.M3uPlaylist
+			? account.EpgSourceUrl is { Length: > 0 }
+				? $"{account.ServiceUrl} | {L["Home_EpgConfigured"]}"
+				: account.ServiceUrl
+			: account.ServiceUrl;
+}

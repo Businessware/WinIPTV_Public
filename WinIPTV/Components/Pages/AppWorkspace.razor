@@ -1,0 +1,190 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/"
+@page "/Settings"
+@page "/Settings/{Section}"
+@using WinIPTV.Components
+@using WinIPTV.Properties
+@using WinIPTV.Services
+@inject NativePlayerBridge NativePlayer
+@inject IStringLocalizer<AppStrings> L
+@inherits StateAwareBasePage
+
+<PageTitle>@PageTitle</PageTitle>
+
+<MudDrawerContainer @key="RefreshKey" Class="workspace-page-root">
+	<MudDrawer Elevation="3" Open="true" Variant="@DrawerVariant.Persistent" Class="workspace-drawer">
+		<MudDrawerHeader>
+			<MudText Typo="Typo.h6">WinIPTV</MudText>
+		</MudDrawerHeader>
+		<div class="workspace-nav">
+			<MudNavMenu>
+				<MudNavLink Href="/"
+							Match="NavLinkMatch.All"
+							Icon="@Icons.Material.Filled.LiveTv"
+							OnClick="@PrepareNativePlayerForPageNavigation"
+							Class="@GetNavLinkClass(nameof(Home))"
+							IconColor="Color.Inherit">@L["Common_IPTVServices"]</MudNavLink>
+				<MudNavLink Href="/Settings/Preferences"
+							Match="NavLinkMatch.Prefix"
+							Class="@GetNavLinkClass(nameof(Preferences))"
+							Icon="@Icons.Material.Filled.DisplaySettings"
+							OnClick="@PrepareNativePlayerForPageNavigation"
+							IconColor="Color.Inherit">@L["Navigation_Preferences"]</MudNavLink>
+				<MudNavLink Href="/Settings/Logs"
+							Match="NavLinkMatch.Prefix"
+							Class="@GetNavLinkClass(nameof(ApplicationLogs))"
+							Icon="@Icons.Material.Filled.ListAlt"
+							IconColor="Color.Inherit">@L["Navigation_Logs"]</MudNavLink>
+			</MudNavMenu>
+			<MudNavMenu>
+				<MudNavLink Href="/Settings/About"
+							Match="NavLinkMatch.Prefix"
+							Icon="@Icons.Material.Filled.Info"
+							Class="@GetNavLinkClass(nameof(Info))"
+							IconColor="Color.Inherit">@L["Navigation_AboutWinIPTV"]</MudNavLink>
+			</MudNavMenu>
+		</div>
+	</MudDrawer>
+	<MudMainContent Class="workspace-main-content">
+		<div class="workspace-content-scroll">
+			<div class="@ContentPageClass">
+				@Content
+			</div>
+		</div>
+	</MudMainContent>
+</MudDrawerContainer>
+
+<style>
+	.workspace-drawer {
+		top: 0px;
+		height: 100%;
+		overflow: hidden;
+	}
+
+	.workspace-drawer .mud-drawer-content {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+	}
+
+	.workspace-nav {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		justify-content: space-between;
+		min-height: 0;
+		padding-bottom: 8px;
+	}
+
+	.workspace-page-root {
+		height: calc(100vh - 88px);
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.workspace-main-content {
+		height: 100%;
+		overflow: hidden;
+		padding: 16px;
+	}
+
+	.workspace-content-scroll {
+		height: 100%;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
+	.workspace-content-page {
+		min-height: 100%;
+	}
+
+	.workspace-content-page-fill {
+		height: 100%;
+		min-height: 0;
+	}
+
+	.nav-link-active {
+		background-color: var(--mud-palette-action-disabled-background);
+		color: var(--mud-palette-text-primary);
+	}
+</style>
+
+@code {
+
+	protected override string PageTitle => "WinIPTV";
+	protected override string PageUrl => "/Settings";
+
+	[Parameter]
+	public string? Section { get; set; }
+
+	private string? _selectedPage;
+	private RenderFragment? Content;
+	private string ContentPageClass =>
+		_selectedPage is nameof(Home) or nameof(ApplicationLogs)
+			? "workspace-content-page workspace-content-page-fill"
+			: "workspace-content-page";
+
+	protected override void OnInitializing()
+	{
+		SetContent(GetPageFromSection(Section));
+	}
+
+	protected override void OnParametersSet()
+	{
+		SetContent(GetPageFromSection(Section));
+	}
+
+	private void SetContent(string page)
+	{
+		_selectedPage = page;
+		AppState.PageUrl = GetPageUrl(page);
+		Content = page switch
+		{
+			nameof(Home) => @<Home/>,
+			nameof(Info) => @<Info/>,
+			nameof(ThirdPartyLicenses) => @<ThirdPartyLicenses/>,
+			nameof(Preferences) => @<Preferences/>,
+			nameof(ApplicationLogs) => @<ApplicationLogs/>,
+			_ => @<MudText>@L["Navigation_UnknownPage"]</MudText>
+		};
+	}
+
+	private static string GetPageFromSection(string? section)
+	{
+		return section?.ToLowerInvariant() switch
+		{
+			"about" => nameof(Info),
+			"licenses" or "licensing" or "third-party-licenses" => nameof(ThirdPartyLicenses),
+			"logs" => nameof(ApplicationLogs),
+			"preferences" => nameof(Preferences),
+			"iptv-services" or "iptvservices" or "services" => nameof(Home),
+			_ => nameof(Home)
+		};
+	}
+
+	private static string GetPageUrl(string page)
+	{
+		return page switch
+		{
+			nameof(Preferences) => "/Settings/Preferences",
+			nameof(ApplicationLogs) => "/Settings/Logs",
+			nameof(Info) => "/Settings/About",
+			nameof(ThirdPartyLicenses) => "/Settings/Licenses",
+			_ => "/"
+		};
+	}
+
+	private string GetNavLinkClass(string page)
+		=> _selectedPage == page ? "nav-link-active" : string.Empty;
+
+	private Task PrepareNativePlayerForPageNavigation()
+	{
+		return NativePlayer.PrepareForPageNavigationAsync();
+	}
+}
+

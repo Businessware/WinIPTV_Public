@@ -1,0 +1,1165 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/series/{SeriesItemId:int}"
+@using System.Globalization
+@using System.Text.RegularExpressions
+@using Microsoft.Extensions.Logging
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inherits StateAwareBasePage
+@inject ICrudRepository<SeriesItem> SeriesItemsRepo
+@inject IXtreamService XtreamService
+@inject ITmdbMetadataService TmdbMetadataService
+@inject SeriesEpisodeProgressService EpisodeProgressService
+@inject ISnackbar SnackbarService
+@inject ILogger<SeriesDetails> Logger
+@inject IStringLocalizer<AppStrings> L
+
+<PageTitle>@PageTitle</PageTitle>
+
+<MudPaper Elevation="6" Class="pa-1">
+	<div class="movie-detail-shell" style="@BackdropStyle">
+		<div class="movie-detail-backdrop-overlay"></div>
+		<div class="movie-detail-content">
+			<div class="movie-detail-button-bar">
+				<MudTooltip Text="@L["Media_BackToSeries"]">
+					<MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
+								   Color="Color.Inherit"
+								   Size="Size.Medium"
+								   OnClick="@BackToSeries"
+								   aria-label="@L["Media_BackToSeries"]" />
+				</MudTooltip>
+			</div>
+
+			@if (_isLoading)
+			{
+				<div class="movie-detail-status">
+					<div class="movie-detail-loading">
+						<MudProgressCircular Indeterminate="true"
+											 Size="Size.Large"
+											 Class="movie-detail-loading-progress" />
+						<MudText Typo="Typo.body2" Class="movie-detail-loading-text">@L["Media_LoadingSeriesDetails"]</MudText>
+					</div>
+				</div>
+			}
+			else if (_series is null)
+			{
+				<div class="movie-detail-status">
+					<MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+						@L["Media_SeriesNotFound"]
+					</MudAlert>
+				</div>
+			}
+			else
+			{
+				<div class="movie-detail-hero">
+					<div class="movie-detail-poster-column">
+						<div class="movie-detail-poster-frame">
+							@if (!string.IsNullOrWhiteSpace(PosterUrl))
+							{
+								<img class="movie-detail-poster" src="@PosterUrl" alt="@SeriesTitle" />
+							}
+							else
+							{
+								<div class="movie-detail-poster movie-detail-poster-missing">
+									<MudIcon Icon="@Icons.Material.Filled.Tv" Size="Size.Large" />
+								</div>
+							}
+						</div>
+
+						@if (_seasons.Count > 0)
+						{
+							<MudSelect T="int"
+									   Label="@L["Media_Season"]"
+									   Value="@_selectedSeasonNumber"
+									   ValueChanged="@OnSeasonChangedAsync"
+									   Disabled="@(_seasons.Count <= 1 || _isSeasonLoading)"
+									   Dense="true"
+									   Variant="Variant.Filled"
+									   Class="series-season-selector">
+								@foreach (var season in _seasons)
+								{
+									<MudSelectItem T="int" Value="@season.SeasonNumber">
+										@L["Media_SeasonNumber", season.SeasonNumber]
+									</MudSelectItem>
+								}
+							</MudSelect>
+						}
+					</div>
+
+					<div class="movie-detail-copy">
+						@if (!string.IsNullOrWhiteSpace(ClearLogoUrl))
+						{
+							<img class="movie-detail-logo" src="@ClearLogoUrl" alt="@SeriesTitle" />
+						}
+						else
+						{
+							<MudText Typo="Typo.h4" Class="movie-detail-title">@SeriesTitle</MudText>
+						}
+
+						@if (Facts.Any())
+						{
+							<div class="movie-detail-facts">
+								@foreach (var fact in Facts)
+								{
+									@if (!string.IsNullOrWhiteSpace(fact.Icon))
+									{
+										<MudChip T="string"
+												 Size="Size.Small"
+												 Variant="Variant.Filled"
+												 Icon="@fact.Icon"
+												 Class="movie-detail-fact-chip">@fact.Text</MudChip>
+									}
+									else
+									{
+										<span class="movie-detail-fact-text">@fact.Text</span>
+									}
+								}
+							</div>
+						}
+
+						<div class="movie-detail-actions">
+							@if (!string.IsNullOrWhiteSpace(TrailerUrl))
+							{
+								<MudButton Variant="Variant.Filled"
+										   Color="Color.Secondary"
+										   StartIcon="@Icons.Material.Filled.Movie"
+										   Href="@TrailerUrl"
+										   Target="_blank">@L["Media_Trailer"]</MudButton>
+							}
+							@if (ContinueTarget is not null && ContinueEpisode is not null)
+							{
+								<MudButton Variant="Variant.Filled"
+										   Color="Color.Secondary"
+										   StartIcon="@ContinueActionIcon"
+										   OnClick="@OnContinueClicked">@ContinueActionText</MudButton>
+								<span class="series-detail-resume-text">@ContinueText</span>
+							}
+							<MudTooltip Text="@FavoriteTitle">
+								<MudIconButton Icon="@FavoriteIcon"
+											   Color="@FavoriteColor"
+											   Variant="Variant.Text"
+											   DropShadow="false"
+											   OnClick="@ToggleFavoriteAsync"
+											   aria-label="@FavoriteTitle" />
+							</MudTooltip>
+							<MudTooltip Text="@SeriesViewedTitle">
+								<MudIconButton Icon="@SeriesViewedIcon"
+											   Color="@SeriesViewedColor"
+											   Variant="Variant.Text"
+											   DropShadow="false"
+											   OnClick="@ToggleSeriesViewedAsync"
+											   aria-label="@SeriesViewedTitle" />
+							</MudTooltip>
+						</div>
+
+						@if (!string.IsNullOrWhiteSpace(PlotText))
+						{
+							<MudText Typo="Typo.body1" Class="movie-detail-plot">@PlotText</MudText>
+						}
+						else
+						{
+							<MudText Typo="Typo.body1" Class="movie-detail-plot muted">@L["Media_NoPlotInformation"]</MudText>
+						}
+					</div>
+				</div>
+
+				@if (SelectedSeasonEpisodes.Count > 0)
+				{
+					<section class="movie-detail-cast series-detail-episodes">
+						<MudText Typo="Typo.h6" Class="movie-detail-section-title">@L["Media_Episodes"]</MudText>
+						<div class="@EpisodeCarouselClass">
+							@if (_isSeasonLoading)
+							{
+								<div class="series-detail-season-loading">
+									<MudProgressCircular Indeterminate="true"
+														 Size="Size.Medium"
+														 Class="movie-detail-loading-progress" />
+									<MudText Typo="Typo.body2" Class="series-detail-season-loading-text">@L["Media_LoadingSeason"]</MudText>
+								</div>
+							}
+							@if (ShowEpisodeLeftButton)
+							{
+								<MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+											   Color="Color.Default"
+											   Variant="Variant.Filled"
+											   Class="movie-detail-cast-arrow movie-detail-cast-arrow-left"
+											   OnClick="@(() => ScrollEpisodesAsync(-1))"
+											   aria-label="@L["Media_ScrollEpisodesLeft"]" />
+							}
+							<div id="@EpisodeListElementId" class="series-detail-episode-list">
+								@foreach (var episode in SelectedSeasonEpisodes)
+								{
+									<div class="@GetEpisodeCardClass(episode)"
+										 id="@GetEpisodeElementId(episode)"
+										 role="button"
+										 tabindex="0"
+										 @onclick="@(() => ShowEpisodeDetails(episode))"
+										 @onkeydown="@((KeyboardEventArgs args) => ShowEpisodeDetailsFromKeyboard(args, episode))">
+										<div class="series-detail-episode-poster-frame">
+											@if (!string.IsNullOrWhiteSpace(GetEpisodePosterUrl(episode)))
+											{
+												<img class="series-detail-episode-poster" src="@GetEpisodePosterUrl(episode)" alt="@episode.Title" />
+											}
+											else
+											{
+												<div class="series-detail-episode-poster series-detail-episode-poster-missing">
+													<MudIcon Icon="@Icons.Material.Filled.Tv" Size="Size.Medium" />
+												</div>
+											}
+											<button type="button"
+													class="@GetEpisodeViewedClass(episode)"
+													@onclick="@(() => ToggleEpisodeViewedAsync(episode))"
+													@onclick:stopPropagation="true"
+													disabled="@_isSeasonLoading"
+													aria-label="@GetEpisodeViewedTitle(episode)"
+													title="@GetEpisodeViewedTitle(episode)">
+												<MudIcon Icon="@GetEpisodeViewedIcon(episode)" Size="Size.Small" />
+											</button>
+											<button type="button"
+													class="series-detail-episode-play"
+													@onclick="@(() => OnEpisodeActionClicked(episode))"
+													@onclick:stopPropagation="true"
+													disabled="@_isSeasonLoading"
+													aria-label="@GetEpisodeActionLabel(episode)">
+												<MudIcon Icon="@GetEpisodeActionIcon(episode)" Size="Size.Large" />
+											</button>
+										</div>
+										<div class="series-detail-episode-title">@GetEpisodeLabel(episode)</div>
+										@if (!string.IsNullOrWhiteSpace(GetEpisodeMeta(episode)))
+										{
+											<div class="series-detail-episode-meta">@GetEpisodeMeta(episode)</div>
+										}
+									</div>
+								}
+							</div>
+							@if (ShowEpisodeRightButton)
+							{
+								<MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+											   Color="Color.Default"
+											   Variant="Variant.Filled"
+											   Class="movie-detail-cast-arrow movie-detail-cast-arrow-right"
+											   OnClick="@(() => ScrollEpisodesAsync(1))"
+											   aria-label="@L["Media_ScrollEpisodesRight"]" />
+							}
+						</div>
+					</section>
+				}
+
+				@if (_credits.Count > 0)
+				{
+					<section class="movie-detail-cast">
+						<MudText Typo="Typo.h6" Class="movie-detail-section-title">@L["Media_CastAndCrew"]</MudText>
+						<div class="movie-detail-cast-carousel">
+							@if (ShowCastLeftButton)
+							{
+								<MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+											   Color="Color.Default"
+											   Variant="Variant.Filled"
+											   Class="movie-detail-cast-arrow movie-detail-cast-arrow-left"
+											   OnClick="@(() => ScrollCastAsync(-1))"
+											   aria-label="@L["Media_ScrollCastLeft"]" />
+							}
+							<div id="@CastListElementId" class="movie-detail-cast-list">
+								@foreach (var credit in _credits)
+								{
+									<div class="movie-detail-credit">
+										@if (!string.IsNullOrWhiteSpace(credit.ImageUrl))
+										{
+											<img class="movie-detail-credit-image" src="@NormalizePortraitUrl(credit.ImageUrl)" alt="@credit.Name" />
+										}
+										else
+										{
+											<div class="movie-detail-credit-image movie-detail-credit-missing">
+												<MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Medium" />
+											</div>
+										}
+										<div class="movie-detail-credit-name">@credit.Name</div>
+										@if (!string.IsNullOrWhiteSpace(credit.Role))
+										{
+											<div class="movie-detail-credit-role">@credit.Role</div>
+										}
+									</div>
+								}
+							</div>
+							@if (ShowCastRightButton)
+							{
+								<MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+											   Color="Color.Default"
+											   Variant="Variant.Filled"
+											   Class="movie-detail-cast-arrow movie-detail-cast-arrow-right"
+											   OnClick="@(() => ScrollCastAsync(1))"
+											   aria-label="@L["Media_ScrollCastRight"]" />
+							}
+						</div>
+					</section>
+				}
+			}
+		</div>
+	</div>
+</MudPaper>
+
+@code {
+	[Parameter] public int SeriesItemId { get; set; }
+	[SupplyParameterFromQuery(Name = "season")] public int? InitialSeasonNumber { get; set; }
+	[SupplyParameterFromQuery(Name = "episode")] public int? InitialEpisodeNumber { get; set; }
+
+	private SeriesItem? _series;
+	private SeriesInfo? _seriesInfo;
+	private TmdbTvMetadata? _tmdbMetadata;
+	private TmdbTvSeasonMetadata? _tmdbSeasonMetadata;
+	private List<SeriesEpisodeProgress> _episodeProgress = [];
+	private Dictionary<string, SeriesEpisodeProgress> _episodeProgressByKey = [];
+	private bool _isLoading = true;
+	private bool _isSeasonLoading;
+	private bool _initialEpisodeScrolled;
+	private int _selectedSeasonNumber;
+	private List<SeasonInfo> _seasons = [];
+	private List<VodCredit> _credits = [];
+	private bool _canScrollEpisodes;
+	private bool _isEpisodesAtStart = true;
+	private bool _isEpisodesAtEnd = true;
+	private bool _canScrollCast;
+	private bool _isCastAtStart = true;
+	private bool _isCastAtEnd = true;
+
+	private const string EpisodeListElementId = "seriesDetailEpisodeList";
+	private const string CastListElementId = "seriesDetailCastList";
+	private const int EpisodeScrollOffset = 520;
+	private const int CastScrollOffset = 450;
+	private static readonly Regex EpisodeReferencePattern = new(@"\bS\d{1,2}E\d{1,2}\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+	protected override string PageTitle => L["Common_Series"];
+	protected override string PageUrl => SeriesItemId > 0 ? GetSeriesDetailsUrl(SeriesItemId, InitialSeasonNumber, InitialEpisodeNumber) : "/series";
+
+	private SeriesInfoDetails Details => _seriesInfo?.Details ?? new SeriesInfoDetails();
+	private string SeriesTitle => FirstNonEmpty(_tmdbMetadata?.Title, Details.Title, _series?.Name) ?? L["Common_Series"].Value;
+	private string? PosterUrl => NormalizeImageUrl(FirstNonEmpty(_tmdbMetadata?.PosterUrl, Details.PosterUrl, _series?.Cover));
+	private string? BackdropUrl => NormalizeImageUrl(FirstNonEmpty(_tmdbMetadata?.BackdropUrl, Details.BackdropUrl));
+	private string? ClearLogoUrl => NormalizeImageUrl(_tmdbMetadata?.ClearLogoUrl);
+	private string? PlotText => FirstNonEmpty(_tmdbMetadata?.Overview, Details.PlotText);
+	private string? TrailerUrl => _tmdbMetadata?.TrailerUrl;
+	private string? UserScoreText => _tmdbMetadata?.UserScore is > 0
+		? L["Media_UserScore", Math.Round(_tmdbMetadata.UserScore.Value * 10)].Value
+		: null;
+	private string? CertificationText => _tmdbMetadata?.Certification;
+	private string? GenreText => FirstNonEmpty(_tmdbMetadata?.GenreText, Details.Genre);
+	private string? ReleaseYearText => FirstNonEmpty(_tmdbMetadata?.FirstAirYear, GetReleaseYear(Details.ReleaseDate));
+	private IEnumerable<SeriesFact> Facts
+	{
+		get
+		{
+			if (!string.IsNullOrWhiteSpace(UserScoreText))
+			{
+				yield return new SeriesFact(UserScoreText, Icons.Material.Filled.Star);
+			}
+
+			if (!string.IsNullOrWhiteSpace(CertificationText))
+			{
+				yield return new SeriesFact(CertificationText, Icons.Material.Filled.VerifiedUser);
+			}
+			else if (!string.IsNullOrWhiteSpace(Details.Rating))
+			{
+				yield return new SeriesFact(Details.Rating, Icons.Material.Filled.Star);
+			}
+
+			foreach (var text in new[] { ReleaseYearText, GenreText, GetSeasonCountText(), GetEpisodeCountText() })
+			{
+				if (!string.IsNullOrWhiteSpace(text))
+				{
+					yield return new SeriesFact(text);
+				}
+			}
+		}
+	}
+	private string FavoriteIcon => _series?.IsFavorite == true ? Icons.Material.Filled.Favorite : Icons.Material.Outlined.FavoriteBorder;
+	private Color FavoriteColor => _series?.IsFavorite == true ? Color.Error : Color.Default;
+	private string FavoriteTitle => _series?.IsFavorite == true ? L["Common_RemoveFavorite"] : L["Common_AddFavorite"];
+	private SeriesContinueTarget? ContinueTarget => _seriesInfo is null
+		? null
+		: EpisodeProgressService.GetContinueTarget(_seriesInfo, _episodeProgress);
+	private EpisodeStream? ContinueEpisode => GetEpisodeForTarget(ContinueTarget);
+	private string ContinueActionText => ContinueTarget?.IsResume == true ? L["Common_Resume"] : L["Media_Continue"];
+	private string ContinueActionIcon => ContinueTarget?.IsResume == true
+		? Icons.Material.Filled.RestartAlt
+		: Icons.Material.Filled.PlayArrow;
+	private string ContinueText => ContinueTarget is null || ContinueEpisode is null
+		? string.Empty
+		: $"{ContinueActionText} S{ContinueTarget.SeasonNumber:00}E{ContinueTarget.EpisodeNumber:00} - {GetEpisodeTitle(ContinueEpisode)}";
+	private bool IsSeriesViewed => _series?.IsViewed == true
+		|| (_seriesInfo is not null && EpisodeProgressService.IsSeriesViewed(_seriesInfo, _episodeProgress));
+	private string SeriesViewedIcon => IsSeriesViewed ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.CheckCircle;
+	private Color SeriesViewedColor => IsSeriesViewed ? Color.Success : Color.Default;
+	private string SeriesViewedTitle => IsSeriesViewed ? L["Media_MarkSeriesNotViewed"] : L["Media_MarkSeriesViewed"];
+	private string BackdropStyle => BuildBackdropStyle(BackdropUrl);
+	private bool ShowEpisodeLeftButton => _canScrollEpisodes && !_isEpisodesAtStart;
+	private bool ShowEpisodeRightButton => _canScrollEpisodes && !_isEpisodesAtEnd;
+	private bool ShowCastLeftButton => _canScrollCast && !_isCastAtStart;
+	private bool ShowCastRightButton => _canScrollCast && !_isCastAtEnd;
+	private string EpisodeCarouselClass => _isSeasonLoading
+		? "movie-detail-cast-carousel series-detail-episode-carousel loading"
+		: "movie-detail-cast-carousel series-detail-episode-carousel";
+	private List<EpisodeStream> SelectedSeasonEpisodes => GetSelectedSeasonEpisodes();
+
+	protected override async Task OnInitializedAsync()
+	{
+		await LoadSeriesAsync();
+	}
+
+	protected override async Task OnAfterRenderingAsync(bool firstRender)
+	{
+		await ScrollInitialEpisodeIntoViewAsync();
+		await RefreshEpisodeScrollStateAsync();
+		await RefreshCastScrollStateAsync();
+	}
+
+	protected override void OnViewResizing()
+	{
+		_ = InvokeAsync(async () =>
+		{
+			await RefreshEpisodeScrollStateAsync();
+			await RefreshCastScrollStateAsync();
+		});
+	}
+
+	private async Task ScrollInitialEpisodeIntoViewAsync()
+	{
+		var episodeNumber = GetInitialEpisodeNumber();
+		if (_initialEpisodeScrolled || episodeNumber <= 0)
+		{
+			return;
+		}
+
+		_initialEpisodeScrolled = true;
+		await JS.InvokeVoidAsync(
+			"scrollHelper.scrollChildIntoView",
+			EpisodeListElementId,
+			$"seriesEpisodeCard-{_selectedSeasonNumber}-{episodeNumber}");
+	}
+
+	private async Task LoadSeriesAsync()
+	{
+		_isLoading = true;
+		try
+		{
+			var serviceId = AppState.CurrentService?.Id ?? 0;
+			_series = SeriesItemsRepo.StreamAllAsync()
+				.FirstOrDefault(series => series.Id == SeriesItemId && series.IptvServiceAccountId == serviceId);
+			if (_series is null)
+			{
+				return;
+			}
+
+			AppState.SeriesItemSelection.Series = _series;
+
+			var result = await XtreamService.GetSeriesInfoAsync(_series);
+			if (result.Success && result.Value is not null)
+			{
+				_seriesInfo = result.Value;
+				await LoadEpisodeProgressAsync();
+				await EpisodeProgressService.SyncSeriesViewedStateAsync(_series, _seriesInfo);
+				_seasons = BuildSeasonList(_seriesInfo);
+				_selectedSeasonNumber = GetInitialSeasonNumber();
+				await LoadTmdbSeriesMetadataAsync();
+				await LoadTmdbSeasonMetadataAsync(_selectedSeasonNumber);
+				_credits = (_tmdbMetadata?.Credits ?? Details.Credits).ToList();
+			}
+			else if (result.Failure)
+			{
+				Logger.LogWarning("Series metadata request failed for series {SeriesId}: {ResultMessage}", _series.SeriesId, result.ResultMessage);
+			}
+		}
+		finally
+		{
+			_isLoading = false;
+		}
+	}
+
+	private static List<SeasonInfo> BuildSeasonList(SeriesInfo seriesInfo)
+	{
+		var seasons = seriesInfo.Seasons
+			.Where(season => season.SeasonNumber > 0)
+			.GroupBy(season => season.SeasonNumber)
+			.Select(group => group.First())
+			.OrderBy(season => season.SeasonNumber)
+			.ToList();
+
+		var missingSeasonNumbers = seriesInfo.Episodes.Keys
+			.Select(ParseSeasonNumber)
+			.Where(seasonNumber => seasonNumber > 0)
+			.Except(seasons.Select(season => season.SeasonNumber))
+			.OrderBy(seasonNumber => seasonNumber)
+			.ToList();
+
+		foreach (var seasonNumber in missingSeasonNumbers)
+		{
+			var episodeCount = seriesInfo.Episodes.TryGetValue(seasonNumber.ToString(CultureInfo.InvariantCulture), out var episodes)
+				? episodes.Count.ToString(CultureInfo.InvariantCulture)
+				: "0";
+			seasons.Add(new SeasonInfo { SeasonNumber = seasonNumber, EpisodeCount = episodeCount });
+		}
+
+		return seasons
+			.OrderBy(season => season.SeasonNumber)
+			.ToList();
+	}
+
+	private int GetInitialSeasonNumber()
+	{
+		if (InitialSeasonNumber is > 0 && HasSeason(InitialSeasonNumber.Value))
+		{
+			return InitialSeasonNumber.Value;
+		}
+
+		var resumeEpisode = GetResumeEpisode();
+		var resumeSeasonNumber = resumeEpisode is null
+			? 0
+			: FindSeasonNumber(resumeEpisode);
+		if (resumeSeasonNumber > 0)
+		{
+			return resumeSeasonNumber;
+		}
+
+		return _seasons.FirstOrDefault()?.SeasonNumber ?? 0;
+	}
+
+	private EpisodeStream? GetResumeEpisode() => GetEpisodeForTarget(ContinueTarget);
+
+	private int GetInitialEpisodeNumber()
+	{
+		if (InitialEpisodeNumber is > 0 && HasEpisode(_selectedSeasonNumber, InitialEpisodeNumber.Value))
+		{
+			return InitialEpisodeNumber.Value;
+		}
+
+		return ContinueTarget is not null && ContinueTarget.SeasonNumber == _selectedSeasonNumber
+			? ContinueTarget.EpisodeNumber
+			: 0;
+	}
+
+	private bool HasSeason(int seasonNumber) =>
+		_seasons.Any(season => season.SeasonNumber == seasonNumber);
+
+	private bool HasEpisode(int seasonNumber, int episodeNumber) =>
+		_seriesInfo?.Episodes.TryGetValue(seasonNumber.ToString(CultureInfo.InvariantCulture), out var episodes) == true
+		&& episodes.Any(episode => episode.EpisodeNum == episodeNumber);
+
+	private async Task LoadEpisodeProgressAsync()
+	{
+		if (_series is null)
+		{
+			_episodeProgress = [];
+			_episodeProgressByKey = [];
+			return;
+		}
+
+		_episodeProgress = await EpisodeProgressService.GetForSeriesAsync(_series.IptvServiceAccountId, _series.Id);
+		_episodeProgressByKey = _episodeProgress.ToDictionary(
+			progress => SeriesEpisodeProgressService.GetKey(progress.SeasonNumber, progress.EpisodeNumber),
+			progress => progress);
+	}
+
+	private async Task OnSeasonChangedAsync(int seasonNumber)
+	{
+		if (_isSeasonLoading || seasonNumber == _selectedSeasonNumber)
+		{
+			return;
+		}
+
+		_selectedSeasonNumber = seasonNumber;
+		_initialEpisodeScrolled = true;
+		_tmdbSeasonMetadata = null;
+		_isSeasonLoading = true;
+		await InvokeAsync(StateHasChanged);
+		try
+		{
+			await LoadTmdbSeasonMetadataAsync(seasonNumber);
+			await Task.Delay(80);
+			await RefreshEpisodeScrollStateAsync();
+		}
+		finally
+		{
+			_isSeasonLoading = false;
+			await InvokeAsync(StateHasChanged);
+		}
+	}
+
+	private async Task LoadTmdbSeriesMetadataAsync()
+	{
+		if (_series is null)
+		{
+			return;
+		}
+
+		_tmdbMetadata = await TmdbMetadataService.GetTvSeriesMetadataAsync(
+			FirstNonEmpty(Details.Title, _series.Name) ?? _series.Name,
+			FirstNonEmpty(GetReleaseYear(Details.ReleaseDate), ExtractYear(_series.Name)),
+			Details.Credits,
+			Details.TmdbId);
+	}
+
+	private async Task LoadTmdbSeasonMetadataAsync(int seasonNumber)
+	{
+		if (_tmdbMetadata is null || seasonNumber <= 0)
+		{
+			_tmdbSeasonMetadata = null;
+			return;
+		}
+
+		_tmdbSeasonMetadata = await TmdbMetadataService.GetTvSeasonMetadataAsync(
+			_tmdbMetadata.Id,
+			seasonNumber);
+	}
+
+	private List<EpisodeStream> GetSelectedSeasonEpisodes()
+	{
+		if (_seriesInfo is null || _selectedSeasonNumber <= 0)
+		{
+			return [];
+		}
+
+		return _seriesInfo.Episodes.TryGetValue(_selectedSeasonNumber.ToString(CultureInfo.InvariantCulture), out var episodes)
+			? episodes.OrderBy(episode => episode.EpisodeNum).ToList()
+			: [];
+	}
+
+	private void BackToSeries()
+	{
+		AppState.NavigateTo("/series");
+	}
+
+	private void OnContinueClicked()
+	{
+		if (ContinueTarget is null)
+		{
+			return;
+		}
+
+		var mode = ContinueTarget.IsResume ? "resume" : "start";
+		AppState.NavigateTo($"/series/{SeriesItemId}/season/{ContinueTarget.SeasonNumber}/episodes/{ContinueTarget.EpisodeNumber}/play/{mode}");
+	}
+
+	private void OnEpisodeActionClicked(EpisodeStream episode)
+	{
+		if (_isSeasonLoading)
+		{
+			return;
+		}
+
+		var mode = IsResumeEpisode(episode) ? "resume" : "start";
+		AppState.NavigateTo($"/series/{SeriesItemId}/season/{_selectedSeasonNumber}/episodes/{episode.EpisodeNum}/play/{mode}");
+	}
+
+	private void ShowEpisodeDetails(EpisodeStream episode)
+	{
+		if (_isSeasonLoading)
+		{
+			return;
+		}
+
+		AppState.NavigateTo($"/series/{SeriesItemId}/season/{_selectedSeasonNumber}/episodes/{episode.EpisodeNum}");
+	}
+
+	private static string GetSeriesDetailsUrl(int seriesItemId, int? seasonNumber, int? episodeNumber)
+	{
+		if (seasonNumber is > 0 && episodeNumber is > 0)
+		{
+			return $"/series/{seriesItemId}?season={seasonNumber.Value}&episode={episodeNumber.Value}";
+		}
+
+		if (seasonNumber is > 0)
+		{
+			return $"/series/{seriesItemId}?season={seasonNumber.Value}";
+		}
+
+		return $"/series/{seriesItemId}";
+	}
+
+	private void ShowEpisodeDetailsFromKeyboard(KeyboardEventArgs args, EpisodeStream episode)
+	{
+		if (args.Key is "Enter" or " ")
+		{
+			ShowEpisodeDetails(episode);
+		}
+	}
+
+	private async Task ToggleFavoriteAsync()
+	{
+		if (_series is null)
+		{
+			return;
+		}
+
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		var persistedSeries = await SeriesItemsRepo.GetByIdAsync(_series.Id);
+		if (persistedSeries is null || persistedSeries.IptvServiceAccountId != serviceId)
+		{
+			return;
+		}
+
+		persistedSeries.IsFavorite = !persistedSeries.IsFavorite;
+		await SeriesItemsRepo.ReplaceAsync(persistedSeries);
+		_series.IsFavorite = persistedSeries.IsFavorite;
+
+		if (AppState.SeriesItemSelection.Series?.Id == _series.Id)
+		{
+			AppState.SeriesItemSelection.Series.IsFavorite = _series.IsFavorite;
+		}
+	}
+
+	private async Task ToggleSeriesViewedAsync()
+	{
+		if (_series is null || _seriesInfo is null)
+		{
+			return;
+		}
+
+		await EpisodeProgressService.SetSeriesViewedAsync(_series, _seriesInfo, !IsSeriesViewed);
+		await LoadEpisodeProgressAsync();
+		await InvokeAsync(StateHasChanged);
+	}
+
+	private async Task ToggleEpisodeViewedAsync(EpisodeStream episode)
+	{
+		if (_series is null || _seriesInfo is null || _isSeasonLoading)
+		{
+			return;
+		}
+
+		var isViewed = IsViewedEpisode(episode);
+		await EpisodeProgressService.SetEpisodeViewedAsync(_series, _seriesInfo, _selectedSeasonNumber, episode, !isViewed);
+		await LoadEpisodeProgressAsync();
+		await InvokeAsync(StateHasChanged);
+	}
+
+	private async Task ScrollEpisodesAsync(int direction)
+	{
+		if (_isSeasonLoading)
+		{
+			return;
+		}
+
+		await JS.InvokeVoidAsync(
+			"scrollHelper.scrollByLeft",
+			EpisodeListElementId,
+			direction * EpisodeScrollOffset);
+		await Task.Delay(280);
+		await RefreshEpisodeScrollStateAsync();
+	}
+
+	private async Task RefreshEpisodeScrollStateAsync()
+	{
+		if (SelectedSeasonEpisodes.Count <= 1)
+		{
+			SetEpisodeScrollState(canScroll: false, atStart: true, atEnd: true);
+			return;
+		}
+
+		var state = await JS.InvokeAsync<HorizontalScrollState>(
+			"scrollHelper.getHorizontalScrollState",
+			EpisodeListElementId);
+		SetEpisodeScrollState(state.CanScroll, state.AtStart, state.AtEnd);
+	}
+
+	private void SetEpisodeScrollState(bool canScroll, bool atStart, bool atEnd)
+	{
+		if (_canScrollEpisodes == canScroll
+			&& _isEpisodesAtStart == atStart
+			&& _isEpisodesAtEnd == atEnd)
+		{
+			return;
+		}
+
+		_canScrollEpisodes = canScroll;
+		_isEpisodesAtStart = atStart;
+		_isEpisodesAtEnd = atEnd;
+		_ = InvokeAsync(StateHasChanged);
+	}
+
+	private async Task ScrollCastAsync(int direction)
+	{
+		await JS.InvokeVoidAsync(
+			"scrollHelper.scrollByLeft",
+			CastListElementId,
+			direction * CastScrollOffset);
+		await Task.Delay(280);
+		await RefreshCastScrollStateAsync();
+	}
+
+	private async Task RefreshCastScrollStateAsync()
+	{
+		if (_credits.Count <= 1)
+		{
+			SetCastScrollState(canScroll: false, atStart: true, atEnd: true);
+			return;
+		}
+
+		var state = await JS.InvokeAsync<HorizontalScrollState>(
+			"scrollHelper.getHorizontalScrollState",
+			CastListElementId);
+		SetCastScrollState(state.CanScroll, state.AtStart, state.AtEnd);
+	}
+
+	private void SetCastScrollState(bool canScroll, bool atStart, bool atEnd)
+	{
+		if (_canScrollCast == canScroll
+			&& _isCastAtStart == atStart
+			&& _isCastAtEnd == atEnd)
+		{
+			return;
+		}
+
+		_canScrollCast = canScroll;
+		_isCastAtStart = atStart;
+		_isCastAtEnd = atEnd;
+		_ = InvokeAsync(StateHasChanged);
+	}
+
+	private string GetEpisodeCardClass(EpisodeStream episode) =>
+		IsResumeEpisode(episode)
+			? "series-detail-episode resume"
+			: IsContinueEpisode(episode) ? "series-detail-episode continue"
+			: "series-detail-episode";
+
+	private bool IsResumeEpisode(EpisodeStream episode)
+	{
+		var progress = GetEpisodeProgress(episode);
+		return SeriesEpisodeProgressService.CanResume(progress);
+	}
+
+	private bool IsViewedEpisode(EpisodeStream episode) =>
+		SeriesEpisodeProgressService.IsViewed(GetEpisodeProgress(episode));
+
+	private bool IsContinueEpisode(EpisodeStream episode) =>
+		ContinueTarget is not null
+		&& ContinueTarget.SeasonNumber == _selectedSeasonNumber
+		&& ContinueTarget.EpisodeNumber == episode.EpisodeNum;
+
+	private string GetEpisodeViewedClass(EpisodeStream episode) =>
+		IsViewedEpisode(episode)
+			? "series-detail-episode-viewed viewed"
+			: "series-detail-episode-viewed";
+
+	private string GetEpisodeViewedIcon(EpisodeStream episode) =>
+		IsViewedEpisode(episode)
+			? Icons.Material.Filled.CheckCircle
+			: Icons.Material.Outlined.CheckCircle;
+
+	private string GetEpisodeViewedTitle(EpisodeStream episode) =>
+		IsViewedEpisode(episode)
+			? L["Media_MarkItemNotViewed", GetEpisodeLabel(episode)]
+			: L["Media_MarkItemViewed", GetEpisodeLabel(episode)];
+
+	private string GetEpisodeActionIcon(EpisodeStream episode) =>
+		IsResumeEpisode(episode)
+			? Icons.Material.Filled.RestartAlt
+			: Icons.Material.Filled.PlayArrow;
+
+	private string GetEpisodeActionLabel(EpisodeStream episode) =>
+		IsResumeEpisode(episode)
+			? L["Media_ResumeItem", GetEpisodeLabel(episode)]
+			: L["Media_PlayItem", GetEpisodeLabel(episode)];
+
+	private SeriesEpisodeProgress? GetEpisodeProgress(EpisodeStream episode) =>
+		_episodeProgressByKey.TryGetValue(
+			SeriesEpisodeProgressService.GetKey(_selectedSeasonNumber, episode.EpisodeNum),
+			out var progress)
+			? progress
+			: null;
+
+	private EpisodeStream? GetEpisodeForTarget(SeriesContinueTarget? target)
+	{
+		if (_seriesInfo is null || target is null)
+		{
+			return null;
+		}
+
+		return _seriesInfo.Episodes.TryGetValue(target.SeasonNumber.ToString(CultureInfo.InvariantCulture), out var episodes)
+			? episodes.FirstOrDefault(episode => episode.EpisodeNum == target.EpisodeNumber)
+			: null;
+	}
+
+	private string GetEpisodeElementId(EpisodeStream episode) =>
+		$"seriesEpisodeCard-{_selectedSeasonNumber}-{episode.EpisodeNum}";
+
+	private int FindSeasonNumber(EpisodeStream episode)
+	{
+		if (_seriesInfo is null)
+		{
+			return 0;
+		}
+
+		foreach (var season in _seriesInfo.Episodes)
+		{
+			if (season.Value.Any(entry => string.Equals(entry.EpisodeId, episode.EpisodeId, StringComparison.Ordinal)))
+			{
+				return ParseSeasonNumber(season.Key);
+			}
+		}
+
+		return 0;
+	}
+
+	private string GetEpisodeLabel(EpisodeStream episode) =>
+		$"{GetEpisodeReference(episode)} - {GetEpisodeTitle(episode)}";
+
+	private string GetEpisodeReference(EpisodeStream episode)
+	{
+		var match = EpisodeReferencePattern.Match(episode.Title);
+		return match.Success
+			? match.Value.ToUpperInvariant()
+			: $"S{_selectedSeasonNumber:00}E{episode.EpisodeNum:00}";
+	}
+
+	private string GetEpisodeTitle(EpisodeStream episode)
+	{
+		var tmdbTitle = GetTmdbEpisodeMetadata(episode)?.Title;
+		if (!string.IsNullOrWhiteSpace(tmdbTitle))
+		{
+			return tmdbTitle.Trim();
+		}
+
+		var title = episode.Title.Trim();
+		var match = EpisodeReferencePattern.Match(title);
+		if (match.Success)
+		{
+			var afterReference = TrimEpisodeTitleSeparators(title[(match.Index + match.Length)..]);
+			if (!string.IsNullOrWhiteSpace(afterReference))
+			{
+				return afterReference;
+			}
+
+			title = TrimEpisodeTitleSeparators(title[..match.Index]);
+		}
+
+		title = RemoveSeriesTitlePrefix(title);
+		return string.IsNullOrWhiteSpace(title)
+			? L["Media_EpisodeNumber", episode.EpisodeNum]
+			: title;
+	}
+
+	private string RemoveSeriesTitlePrefix(string title)
+	{
+		var seriesTitle = SeriesTitle.Trim();
+		if (string.IsNullOrWhiteSpace(seriesTitle))
+		{
+			return title;
+		}
+
+		var candidates = new[]
+		{
+			seriesTitle,
+			RemoveYearSuffix(seriesTitle)
+		};
+
+		foreach (var candidate in candidates.Where(candidate => !string.IsNullOrWhiteSpace(candidate)).Distinct(StringComparer.OrdinalIgnoreCase))
+		{
+			if (title.StartsWith(candidate, StringComparison.OrdinalIgnoreCase))
+			{
+				return TrimEpisodeTitleSeparators(title[candidate.Length..]);
+			}
+		}
+
+		return title;
+	}
+
+	private static string RemoveYearSuffix(string value) =>
+		Regex.Replace(value, @"\s*\((?:19|20)\d{2}\)\s*$", string.Empty).Trim();
+
+	private static string TrimEpisodeTitleSeparators(string value) =>
+		value.Trim().TrimStart('-', ':', '|').Trim();
+
+	private string? GetEpisodePosterUrl(EpisodeStream episode) =>
+		NormalizeImageUrl(FirstNonEmpty(GetTmdbEpisodeMetadata(episode)?.StillUrl, episode.Info?.PosterUrl, PosterUrl));
+
+	private string? GetEpisodeMeta(EpisodeStream episode)
+	{
+		var tmdbEpisode = GetTmdbEpisodeMetadata(episode);
+		var date = FormatDate(FirstNonEmpty(tmdbEpisode?.AirDate, episode.Info?.AirDate));
+		var duration = FormatRuntime(tmdbEpisode?.RuntimeMinutes ?? GetRuntimeMinutes(episode));
+		return FirstNonEmpty(
+			string.Join("    ", new[] { date, duration }.Where(value => !string.IsNullOrWhiteSpace(value))),
+			null);
+	}
+
+	private TmdbTvEpisodeMetadata? GetTmdbEpisodeMetadata(EpisodeStream episode) =>
+		_tmdbSeasonMetadata?.Episodes.TryGetValue(episode.EpisodeNum, out var tmdbEpisode) == true
+			? tmdbEpisode
+			: null;
+
+	private static int? GetRuntimeMinutes(EpisodeStream episode)
+	{
+		if (episode.Info?.DurationSeconds is > 0)
+		{
+			return (int)Math.Ceiling(episode.Info.DurationSeconds.Value / 60d);
+		}
+
+		return ParseDurationMinutes(episode.Info?.Duration);
+	}
+
+	private static int? ParseDurationMinutes(string? duration)
+	{
+		if (string.IsNullOrWhiteSpace(duration))
+		{
+			return null;
+		}
+
+		duration = duration.Trim();
+		if (int.TryParse(duration, out var plainMinutes) && plainMinutes > 0)
+		{
+			return plainMinutes;
+		}
+
+		if (TimeSpan.TryParse(duration, out var timeSpan) && timeSpan.TotalMinutes > 0)
+		{
+			return (int)Math.Ceiling(timeSpan.TotalMinutes);
+		}
+
+		return null;
+	}
+
+	private static string? FormatRuntime(int? runtimeMinutes)
+	{
+		if (runtimeMinutes is null or <= 0)
+		{
+			return null;
+		}
+
+		var hours = runtimeMinutes.Value / 60;
+		var minutes = runtimeMinutes.Value % 60;
+		if (hours == 0)
+		{
+			return $"{minutes}m";
+		}
+
+		return minutes == 0
+			? $"{hours}h"
+			: $"{hours}h{minutes:00}m";
+	}
+
+	private static string? FormatDate(string? value)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return null;
+		}
+
+		if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var date))
+		{
+			return null;
+		}
+
+		return date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+	}
+
+	private string? GetSeasonCountText() =>
+		_seasons.Count switch
+		{
+			0 => null,
+			1 => L["Media_OneSeason"].Value,
+			_ => L["Media_SeasonCount", _seasons.Count].Value
+		};
+
+	private string? GetEpisodeCountText()
+	{
+		var count = _seriesInfo?.Episodes.Values.Sum(episodes => episodes.Count) ?? 0;
+		return count switch
+		{
+			0 => null,
+			1 => L["Media_OneEpisode"].Value,
+			_ => L["Media_EpisodeCount", count].Value
+		};
+	}
+
+	private static int ParseSeasonNumber(string value) =>
+		int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seasonNumber)
+			? seasonNumber
+			: 0;
+
+	private static string? NormalizeImageUrl(string? value)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return null;
+		}
+
+		value = value.Trim();
+		if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+			|| value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			return value;
+		}
+
+		if (value.StartsWith('/'))
+		{
+			return $"https://image.tmdb.org/t/p/w500{value}";
+		}
+
+		return value;
+	}
+
+	private static string? NormalizePortraitUrl(string? value)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return null;
+		}
+
+		value = value.Trim();
+		if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+			|| value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		{
+			return value;
+		}
+
+		if (value.StartsWith('/'))
+		{
+			return $"https://image.tmdb.org/t/p/w185{value}";
+		}
+
+		return value;
+	}
+
+	private static string BuildBackdropStyle(string? backdropUrl)
+	{
+		if (string.IsNullOrWhiteSpace(backdropUrl))
+		{
+			return string.Empty;
+		}
+
+		var escapedUrl = backdropUrl.Replace("'", "%27", StringComparison.Ordinal);
+		return $"background-image: linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.76)), url('{escapedUrl}');";
+	}
+
+	private static string? FirstNonEmpty(params string?[] values) =>
+		values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim();
+
+	private static string? GetReleaseYear(string? releaseDate)
+	{
+		if (string.IsNullOrWhiteSpace(releaseDate) || releaseDate.Length < 4)
+		{
+			return null;
+		}
+
+		return releaseDate[..4];
+	}
+
+	private static string? ExtractYear(string value)
+	{
+		var match = Regex.Match(value, @"(?:^|\D)((?:19|20)\d{2})(?:\D|$)");
+		return match.Success ? match.Groups[1].Value : null;
+	}
+
+	private sealed class HorizontalScrollState
+	{
+		public bool CanScroll { get; set; }
+		public bool AtStart { get; set; }
+		public bool AtEnd { get; set; }
+	}
+
+	private sealed record SeriesFact(string Text, string? Icon = null);
+}

@@ -1,0 +1,56 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using WinIPTV.Services
+@inject AppState AppState
+
+@inject IStringLocalizer<AppStrings> L
+
+<MudTooltip Text="@L["Common_Refresh"]">
+    <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                   OnClick="@RefreshPage"
+                   Size="Size.Medium"
+				   Color="Color.Inherit"
+                   Disabled="@(AppState.IsBusy || _isBusy)"
+				   Class="@(_isBusy ? "spin-icon" : null)" />
+</MudTooltip>
+
+@code {
+
+	private bool _isBusy;
+
+	protected override void OnInitialized()
+	{
+		AppState.BusyStatusChanged += OnUpdateState;
+	}
+
+	public void Dispose()
+	{
+		AppState.BusyStatusChanged -= OnUpdateState;
+	}
+
+	private void OnUpdateState()
+	{
+		InvokeAsync(StateHasChanged);
+	}
+
+	private void RefreshPage()
+	{
+		if (!string.IsNullOrEmpty(AppState.PageUrl))
+		{
+			_isBusy = true;
+			AppState.SetBusyStatus(BusyStatus.NoShowBusy(this));
+			InvokeAsync(StateHasChanged);
+			Task.Delay(1000).ContinueWith(_ =>
+			{
+				AppState.RefreshPage();
+				_isBusy = false;
+				AppState.SetBusyStatus(BusyStatus.Reset(this));
+				InvokeAsync(StateHasChanged);
+			});
+		}
+	}
+}

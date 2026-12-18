@@ -1,0 +1,59 @@
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@implements IDisposable
+@inject AppState AppState
+@inject IStringLocalizer<AppStrings> L
+
+@if (AppState.SubscriptionInfo != null)
+{
+    <MudTooltip>
+        <ChildContent>
+            <MudIconButton Color="@(AppState.SubscriptionInfo.IsActive ? @Color.Success: @Color.Error)"
+                           Size="@Size.Medium"
+                           Icon="@Icons.Material.Filled.Verified" />
+        </ChildContent>
+        <TooltipContent>
+            <MudText Style="font-size: 9pt; text-decoration: underline;">
+                @AppState.SubscriptionInfo.Name
+            </MudText>
+            @if (ShouldShowExpiry)
+            {
+                <MudText Style="font-size: 9pt;">@L["Common_Expires"]</MudText>
+                <MudText Style="font-size: 9pt;">@AppState.SubscriptionInfo.ExpiryDate</MudText>
+            }
+        </TooltipContent>
+    </MudTooltip>
+}
+else
+{
+    <MudIconButton Color="@Color.Error"
+                    Size="@Size.Medium"
+                    Icon="@Icons.Material.Filled.Verified" />
+}
+
+@code {
+
+	protected override void OnInitialized()
+	{
+		AppState.UserAuthenticationChanged += StateHasChanged;
+		AppState.CurrentServiceChanged += StateHasChanged;
+		AppState.SubscriptionInfoChanged += StateHasChanged;
+	}
+
+	public void Dispose()
+	{
+		AppState.UserAuthenticationChanged -= StateHasChanged;
+		AppState.CurrentServiceChanged -= StateHasChanged;
+		AppState.SubscriptionInfoChanged -= StateHasChanged;
+	}
+
+	private bool ShouldShowExpiry =>
+		AppState.CurrentService?.ServiceType == IptvServiceType.Xtream
+		&& AppState.SubscriptionInfo?.ExpiryDate is not null;
+}

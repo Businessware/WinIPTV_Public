@@ -1,0 +1,135 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using WinIPTV.Components
+@using WinIPTV.Components.Wait
+@using WinIPTV.Components.Forms
+@using WinIPTV.Domain
+@using WinIPTV.Properties
+@using WinIPTV.Services
+@inject IptvServiceAccountManager ServiceAccountManager
+@inject ISnackbar SnackbarService
+@inject IStringLocalizer<AppStrings> L
+@inherits StateAwareBasePage
+
+<MudSnackbarProvider />
+<PageTitle>@PageTitle</PageTitle>
+
+@if (AppState.AuthenticationCompleted)
+{
+	if (!AppState.IsUserAuthenticated)
+	{
+		<MudPaper key="@RefreshKey" Class="pa-6 mx-auto" MaxWidth="400px" Elevation="12">
+			<RegistrationForm OnSubmit="@OnRegistrationSubmit"
+							  Model="@(AppState.CurrentService ?? _registrationModel)"
+							  Title="@L["Registration_RegisterIptvService"]"
+							  SubmitText="@L["Common_SaveAndConnect"]" />
+		</MudPaper>
+	}
+	else
+	{
+		<Main @key="@RefreshKey" />
+	}
+}
+
+@code {
+
+	protected override string PageTitle => L["Common_IPTVServices"];
+	protected override string PageUrl => "/";
+	private IptvServiceAccount _registrationModel = new();
+
+	protected override void OnInitializing()
+	{
+		AppState.UserAuthenticationCompleted += OnUpdateState;
+		AppState.UserAuthenticationChanged += OnUpdateState;
+	}
+
+	protected override void OnDisposing()
+	{
+		AppState.UserAuthenticationCompleted -= OnUpdateState;
+		AppState.UserAuthenticationChanged -= OnUpdateState;
+	}
+
+	private void OnUpdateState()
+	{
+		InvokeAsync(StateHasChanged);
+	}
+
+	private async Task ConnectStartupServiceAsync()
+	{
+		AppState.AuthenticationCompleted = false;
+		AppState.SetBusyStatus(new(isBusy: true, component: this, L["Home_LoggingOn"]));
+		var startupAccount = await ServiceAccountManager.GetStartupAccountAsync();
+		if (startupAccount != null)
+		{
+			_registrationModel = startupAccount;
+			await ServiceAccountManager.ActivateAsync(startupAccount.Id);
+		}
+		else
+		{
+			_registrationModel = new IptvServiceAccount();
+			AppState.CurrentService = _registrationModel;
+			AppState.IsUserAuthenticated = false;
+			AppState.AuthenticationCompleted = true;
+		}
+		AppState.SetBusyStatus(BusyStatus.Reset(this));
+	}
+
+	private void NotifyRegistrationStatus()
+	{
+		if (AppState.AuthenticationCompleted)
+		{
+			if (AppState.IsUserAuthenticated)
+			{
+				SnackbarService.Add(
+					L["Home_ServiceAuthenticated", AppState.CurrentService!.FriendlyName],
+					Severity.Success);
+			}
+			else
+			{
+				if (AppState.CurrentService != null)
+				{
+					SnackbarService.Add(
+						L["Home_ServiceAuthenticationFailed", AppState.CurrentService.FriendlyName],
+						Severity.Error);
+				}
+				else
+				{
+					SnackbarService.Add(
+						L["Home_ServiceNotFoundOrInvalidCredentials"],
+						Severity.Error);
+				}
+			}
+		}
+	}
+
+	protected async override Task OnAfterRenderingAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+// #if DEBUG
+// 			AppState.AuthenticationCompleted = true;
+// 			AppState.IsUserAuthenticated = true;
+// 			await Task.CompletedTask;
+// #else
+			if (!AppState.IsUserAuthenticated)
+			{
+				await ConnectStartupServiceAsync();
+				NotifyRegistrationStatus();
+			}
+			AppState.SetBusyStatus(BusyStatus.Reset(this));
+// #endif
+		}
+	}
+
+	private async void OnRegistrationSubmit(IptvServiceAccount serviceAccount)
+	{
+        await ServiceAccountManager.SaveAsync(serviceAccount);
+        await ServiceAccountManager.ActivateAsync(serviceAccount.Id);
+        NotifyRegistrationStatus();
+    }
+}
+

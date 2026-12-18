@@ -1,0 +1,277 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/live"
+@using WinIPTV.Components.Lists
+@using WinIPTV.Domain
+@using WinIPTV.Properties
+@using WinIPTV.Services
+@using WinIPTV.Components.Player
+@using WinIPTV.Components.Epg
+@inherits StateAwareBasePage
+@inject ThemeService ThemeService
+@inject AppIcons AppIcons
+@inject LiveProviderServiceFactory LiveProviderFactory
+@inject ICrudRepository<LiveStream> LiveStreamsRepo
+@inject ICrudRepository<LiveCategory> LiveCategoriesRepo
+@inject ISnackbar SnackbarService
+@inject IStringLocalizer<AppStrings> L
+
+<MudSnackbarProvider />
+<PageTitle>@PageTitle</PageTitle>
+
+<MudPaper Elevation="6" Class="pa-1 pb-2">
+	<MudStack Row="true" Class="list-flex" Spacing="1">
+		<LiveCategoryList @ref="_categoryList"
+						  OnItemSelected="@OnCategoryItemSelected"
+						  OnSearchUpdated="@OnCategorySearchUpdated" />
+		<LiveStreamList @key="@_streamRefreshToken"
+						OnItemSelected="@OnStreamItemSelected"
+						OnSearchUpdated="@OnStreamSearchUpdated"
+						OnFavoritesChanged="@OnStreamFavoritesChanged"
+						ActiveEpgTitle="@_activeEpgTitle"
+						ActiveEpgTitles="@_activeEpgTitles" />
+		<div class="main-content live-main-content">
+			<div class="live-player-frame">
+				<VideoPlayer ActiveStreamTitle="@AppState.LiveStreamSelection.Stream?.Name"
+							 ActiveEpgTitle="@_activeEpgTitle" />
+			</div>
+			<LiveEpgPanel Stream="@AppState.LiveStreamSelection.Stream"
+						  ActiveEntryTitleChanged="@OnActiveEpgTitleChanged" />
+		</div>
+	</MudStack>
+</MudPaper>
+
+@code {
+
+	private Guid _streamRefreshToken = Guid.NewGuid();
+	private LiveCategoryList? _categoryList;
+
+	protected override string PageTitle => L["Common_Live"];
+	protected override string PageUrl => "/live";
+
+	private string? _streamUrl;
+	private string? _activeEpgTitle;
+	private readonly Dictionary<string, string> _activeEpgTitles = new(StringComparer.Ordinal);
+
+	protected override void OnInitializing()
+	{
+		ThemeService.OnThemeChanged += StateHasChanged;
+	}
+
+	protected override void OnDisposing()
+	{
+		ThemeService.OnThemeChanged -= StateHasChanged;
+	}
+
+	protected override async Task OnAfterRenderingAsync(bool firstRender)
+	{
+		if (!firstRender)
+		{
+			return;
+		}
+
+		await UpdateDefaultCategoryCountsAsync();
+		await ReloadLiveCategoryListAsync();
+	}
+
+	private void OnCategoryItemSelected(LiveCategory? liveCategory)
+	{
+		AppState.LiveCategorySelection.Category = liveCategory;
+		ReloadLiveStreamList();
+	}
+
+	private async Task ReloadLiveCategoryListAsync()
+	{
+		if (_categoryList is null)
+		{
+			StateHasChanged();
+			return;
+		}
+
+		await _categoryList.RefreshDataAsync();
+	}
+
+	private void ReloadLiveStreamList()
+	{
+		_streamRefreshToken = Guid.NewGuid();
+		StateHasChanged();
+	}
+
+	private async Task OnCategorySearchUpdated(string? searchFilter)
+	{
+		AppState.LiveCategorySelection.CategoryFilter = searchFilter;
+		await ReloadLiveCategoryListAsync();
+	}
+
+	private void OnStreamSearchUpdated(string? searchFilter)
+	{
+		AppState.LiveStreamSelection.StreamFilter = searchFilter;
+		ReloadLiveStreamList();
+	}
+
+	private async void OnStreamItemSelected(LiveStream? liveStream)
+	{
+		AppState.LiveStreamSelection.Stream = liveStream;
+		_activeEpgTitle = liveStream is not null
+			&& _activeEpgTitles.TryGetValue(liveStream.sid, out var activeEpgTitle)
+				? activeEpgTitle
+				: null;
+		if (liveStream is not null && AppState.CurrentService is not null)
+		{
+			var provider = LiveProviderFactory.GetProvider(AppState.CurrentService);
+			var result = await provider.GetLiveStreamUrlAsync(liveStream);
+			if (result.Success)
+			{
+				_streamUrl = result.Value;
+				await MarkStreamPlayedAsync(liveStream);
+			}
+			else
+			{
+				_streamUrl = null;
+			}
+		}
+		else
+		{
+			_streamUrl = null;
+		}
+
+		StateHasChanged();
+	}
+
+	private async Task OnStreamFavoritesChanged()
+	{
+		var countsChanged = await UpdateDefaultCategoryCountsAsync();
+		if (countsChanged)
+		{
+			await ReloadLiveCategoryListAsync();
+		}
+
+		if (AppState.LiveCategorySelection.Category?.IsFavorites == true)
+		{
+			ReloadLiveStreamList();
+		}
+	}
+
+	private void OnActiveEpgTitleChanged(string? activeEpgTitle)
+	{
+		_activeEpgTitle = activeEpgTitle;
+		var stream = AppState.LiveStreamSelection.Stream;
+		if (stream is not null)
+		{
+			if (!string.IsNullOrWhiteSpace(activeEpgTitle))
+			{
+				_activeEpgTitles[stream.sid] = activeEpgTitle;
+			}
+		}
+
+		StateHasChanged();
+	}
+
+	private async Task MarkStreamPlayedAsync(LiveStream liveStream)
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		var persistedStream = await LiveStreamsRepo.GetByIdAsync(liveStream.Id);
+		if (persistedStream is null || persistedStream.IptvServiceAccountId != serviceId)
+		{
+			return;
+		}
+
+		var playedAt = DateTime.UtcNow;
+		persistedStream.LastPlayedAt = playedAt;
+		await LiveStreamsRepo.ReplaceAsync(persistedStream);
+		liveStream.LastPlayedAt = playedAt;
+
+		var historyOverflow = LiveStreamsRepo.StreamAllAsync()
+			.Where(stream => stream.IptvServiceAccountId == serviceId)
+			.Where(stream => stream.LastPlayedAt.HasValue)
+			.OrderByDescending(stream => stream.LastPlayedAt)
+			.Skip(30)
+			.ToList();
+
+		foreach (var overflowStream in historyOverflow)
+		{
+			overflowStream.LastPlayedAt = null;
+			await LiveStreamsRepo.ReplaceAsync(overflowStream);
+		}
+
+		var countsChanged = await UpdateDefaultCategoryCountsAsync();
+		if (countsChanged)
+		{
+			await ReloadLiveCategoryListAsync();
+		}
+
+		if (AppState.LiveCategorySelection.Category?.IsHistory == true)
+		{
+			ReloadLiveStreamList();
+		}
+	}
+
+	private async Task<bool> UpdateDefaultCategoryCountsAsync()
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		if (serviceId == 0)
+		{
+			return false;
+		}
+
+		var streams = LiveStreamsRepo.StreamAllAsync()
+			.Where(stream => stream.IptvServiceAccountId == serviceId)
+			.ToList();
+		var categories = LiveCategoriesRepo.StreamAllAsync()
+			.Where(category => category.IptvServiceAccountId == serviceId)
+			.ToList();
+
+		var countsChanged = false;
+
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			StreamCategory.DefaultCategory.All,
+			streams.Count);
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			StreamCategory.DefaultCategory.Favorites,
+			streams.Count(stream => stream.IsFavorite));
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			StreamCategory.DefaultCategory.History,
+			Math.Min(30, streams.Count(stream => stream.LastPlayedAt.HasValue)));
+
+		return countsChanged;
+	}
+
+	private async Task<bool> UpsertDefaultCategoryAsync(
+		List<LiveCategory> categories,
+		StreamCategory.DefaultCategory categoryType,
+		int streamCount)
+	{
+		var categoryId = categoryType.ToString();
+		var category = categories.FirstOrDefault(entry => entry.CategoryId == categoryId);
+		if (category is null)
+		{
+			var serviceId = AppState.CurrentService?.Id ?? 0;
+			category = new LiveCategory
+			{
+				IptvServiceAccountId = serviceId,
+				CategoryId = categoryId,
+				CategoryName = categoryId,
+				StreamCount = streamCount
+			};
+			await LiveCategoriesRepo.AddAsync(category);
+			categories.Add(category);
+			return true;
+		}
+
+		if (category.StreamCount == streamCount)
+		{
+			return false;
+		}
+
+		category.StreamCount = streamCount;
+		await LiveCategoriesRepo.ReplaceAsync(category);
+		return true;
+	}
+}

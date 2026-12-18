@@ -1,0 +1,418 @@
+@using Microsoft.Extensions.Logging
+@using Microsoft.JSInterop
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@implements IAsyncDisposable
+
+@inject ISnackbar Snackbar
+@inject AppState AppState
+@inject AppSettings AppSettings
+@inject LiveProviderServiceFactory LiveProviderFactory
+@inject NativePlayerBridge Player
+@inject ILogger<VideoPlayer> Logger
+@inject IJSRuntime JS
+@inject IStringLocalizer<AppStrings> L
+
+@if (_isShuttingDown)
+{
+    <MudPaper Class="d-flex flex-column align-center justify-center"
+              Style="
+                      position: fixed;
+                      top: 0; left: 0;
+                      width: 100%; height: 100%;
+                      background-color: rgba(0,0,0,0.2);
+                      backdrop-filter: blur(4px);
+                      -webkit-backdrop-filter: blur(4px);
+                      z-index: 9999;">
+        <MudProgressCircular Size="@Size.Large"
+                             Indeterminate="true"
+                             Color="@Color.Default" />
+        <MudText Typo="@Typo.h6"
+                 Class="mt-4"
+                 Color="@Color.Default">
+            @L["Player_ShuttingDown"]
+        </MudText>
+    </MudPaper>
+}
+else
+{
+    <MudPaper Elevation="0"
+              Outlined="false"
+              Class="@VideoPlayerShellClass">
+        <div @ref="_slotElement" class="native-player-slot"></div>
+        @if (!Player.Snapshot.HasMedia)
+        {
+            <div class="native-player-empty">
+                <MudIcon Icon="@Icons.Material.Filled.LiveTv" Size="Size.Large" />
+                <MudText Typo="Typo.body2">@EmptyMessage</MudText>
+            </div>
+        }
+    </MudPaper>
+}
+
+@code {
+    private ElementReference _slotElement;
+    private DotNetObjectReference<VideoPlayer>? _slotReference;
+    private string _slotId = $"native-player-{Guid.NewGuid():N}";
+    private string? _streamUrl;
+    private string? _lastOverlayTitle;
+    private PlaybackStreamContext? _streamContext;
+    private bool _isLoading;
+    private bool _isPlaying;
+    private bool _isShuttingDown;
+    private bool _isDisposed;
+    private bool _isRetryingStartupFault;
+    private int _playSessionVersion;
+    private int _playAttemptNumber;
+    private int _streamSelectionVersion;
+    private readonly SemaphoreSlim _playTransitionLock = new(1, 1);
+
+    private Action? _liveStreamChangeHandler;
+    private Action? _shutdownHandler;
+
+    [Parameter] public string? ActiveStreamTitle { get; set; }
+    [Parameter] public string? ActiveEpgTitle { get; set; }
+    [Parameter] public string? SourceUrl { get; set; }
+    [Parameter] public PlaybackStreamContext? StreamContext { get; set; }
+    [Parameter] public bool FullScreen { get; set; }
+
+    private bool UsesExplicitSource => !string.IsNullOrWhiteSpace(SourceUrl);
+    private string VideoPlayerShellClass =>
+        FullScreen
+            ? "d-flex flex-column pa-0 native-player-shell native-player-shell-full"
+            : "d-flex flex-column pa-0 native-player-shell native-player-shell-preview";
+    private string EmptyMessage =>
+        UsesExplicitSource ? L["Player_PreparingMedia"] : L["Player_SelectLiveStream"];
+
+    protected override void OnInitialized()
+    {
+        Player.StateChanged += OnPlayerStateChanged;
+
+        if (!UsesExplicitSource)
+        {
+            _liveStreamChangeHandler = () =>
+            {
+                _ = SetAndPlayLiveStreamAsync(AppState.LiveStreamSelection.Stream);
+            };
+            AppState.LiveStreamSelectionChanged += _liveStreamChangeHandler;
+        }
+
+        _shutdownHandler = () =>
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isShuttingDown = true;
+            _isLoading = false;
+            _isPlaying = false;
+            _ = InvokeAsync(async () =>
+            {
+                await Player.StopAsync();
+                await Player.HideAsync();
+                StateHasChanged();
+            });
+        };
+        AppState.ShutdownRequested += _shutdownHandler;
+        AppState.HostShutdownRequested += _shutdownHandler;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _slotReference = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("nativePlayerSlot.attach", _slotId, _slotElement, _slotReference);
+
+            if (!UsesExplicitSource)
+            {
+                await SetAndPlayLiveStreamAsync(AppState.LiveStreamSelection.Stream);
+            }
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("nativePlayerSlot.refresh", _slotId);
+        }
+
+        var overlayTitle = BuildOverlayTitle();
+        if (!string.Equals(_lastOverlayTitle, overlayTitle, StringComparison.Ordinal))
+        {
+            _lastOverlayTitle = overlayTitle;
+            await Player.SetOverlayTitleAsync(overlayTitle);
+        }
+
+        if (UsesExplicitSource && !string.Equals(SourceUrl, _streamUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            await SetAndPlayExplicitSourceAsync();
+        }
+    }
+
+    [JSInvokable]
+    public Task UpdateNativePlayerBounds(PlayerBoundsRequest request)
+    {
+        return _isDisposed ? Task.CompletedTask : Player.SetBoundsAsync(request);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isDisposed = true;
+        Player.StateChanged -= OnPlayerStateChanged;
+
+        if (_liveStreamChangeHandler is not null)
+        {
+            AppState.LiveStreamSelectionChanged -= _liveStreamChangeHandler;
+        }
+
+        if (_shutdownHandler is not null)
+        {
+            AppState.ShutdownRequested -= _shutdownHandler;
+            AppState.HostShutdownRequested -= _shutdownHandler;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("nativePlayerSlot.detach", _slotId);
+        }
+        catch { }
+
+        try
+        {
+            await Player.StopAsync();
+            await Player.HideAsync();
+        }
+        catch { }
+
+        _slotReference?.Dispose();
+        _slotReference = null;
+        _playTransitionLock.Dispose();
+    }
+
+    private void OnPlayerStateChanged(object? sender, PlayerSnapshot snapshot)
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isPlaying = snapshot.IsPlaying;
+        _isLoading = snapshot.IsBuffering || string.Equals(snapshot.StatusText, "Opening", StringComparison.OrdinalIgnoreCase);
+
+        if (snapshot.HasError && _isLoading && !_isPlaying)
+        {
+            _ = InvokeAsync(() => RetryCurrentStreamStartupAfterFaultAsync(snapshot.StatusText));
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string? BuildOverlayTitle()
+    {
+        var streamTitle = ActiveStreamTitle?.Trim();
+        var epgTitle = ActiveEpgTitle?.Trim();
+
+        if (string.IsNullOrWhiteSpace(streamTitle))
+        {
+            return string.IsNullOrWhiteSpace(epgTitle) ? null : epgTitle;
+        }
+
+        return string.IsNullOrWhiteSpace(epgTitle)
+            ? streamTitle
+            : $"{streamTitle} | {epgTitle}";
+    }
+
+    private async Task<string?> GetLiveStreamUrlAsync(LiveStream? liveStream)
+    {
+        if (liveStream is null || AppState.CurrentService is null)
+        {
+            return null;
+        }
+
+        var streamContext = PlaybackStreamContext.From(liveStream) ?? PlaybackStreamContext.Unknown;
+        var provider = LiveProviderFactory.GetProvider(AppState.CurrentService);
+        var response = await provider.GetLiveStreamUrlAsync(liveStream);
+        if (response.Success)
+        {
+            return response.Value;
+        }
+
+        Logger.LogWarning(
+            "Could not get playback URL for stream {StreamName} ({StreamId}): {ResultMessage}",
+            streamContext.StreamNameForLog,
+            streamContext.StreamIdForLog,
+            response.ResultMessage);
+        return null;
+    }
+
+    private async Task SetAndPlayLiveStreamAsync(LiveStream? liveStream)
+    {
+        if (_isDisposed || _isShuttingDown)
+        {
+            return;
+        }
+
+        var requestVersion = Interlocked.Increment(ref _streamSelectionVersion);
+        var streamContext = PlaybackStreamContext.From(liveStream);
+        var nextStreamUrl = await GetLiveStreamUrlAsync(liveStream);
+        if (_isDisposed || _isShuttingDown || requestVersion != _streamSelectionVersion)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(nextStreamUrl))
+        {
+            await ClearPlaybackSurfaceAsync();
+            return;
+        }
+
+        if (string.Equals(nextStreamUrl, _streamUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await StartPlayAsync(nextStreamUrl, streamContext, requestVersion);
+    }
+
+    private async Task SetAndPlayExplicitSourceAsync()
+    {
+        if (_isDisposed || _isShuttingDown || string.IsNullOrWhiteSpace(SourceUrl))
+        {
+            return;
+        }
+
+        if (string.Equals(SourceUrl, _streamUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var requestVersion = Interlocked.Increment(ref _streamSelectionVersion);
+        await StartPlayAsync(SourceUrl, StreamContext ?? PlaybackStreamContext.Unknown, requestVersion);
+    }
+
+    private async Task StartPlayAsync(string streamUrl, PlaybackStreamContext? streamContext, int requestVersion)
+    {
+        await _playTransitionLock.WaitAsync();
+        try
+        {
+            if (_isDisposed || _isShuttingDown || requestVersion != _streamSelectionVersion)
+            {
+                return;
+            }
+
+            _playSessionVersion++;
+            _playAttemptNumber = 0;
+            await Player.ClearAsync();
+
+            if (_isDisposed || _isShuttingDown || requestVersion != _streamSelectionVersion)
+            {
+                return;
+            }
+
+            _streamContext = streamContext ?? PlaybackStreamContext.Unknown;
+            _streamUrl = streamUrl;
+            await StartPlayAttemptAsync(streamUrl, _playSessionVersion, attemptNumber: 1);
+        }
+        finally
+        {
+            _playTransitionLock.Release();
+        }
+    }
+
+    private async Task ClearPlaybackSurfaceAsync()
+    {
+        _playSessionVersion++;
+        _playAttemptNumber = 0;
+        _streamUrl = null;
+        _streamContext = null;
+        _isLoading = false;
+        _isPlaying = false;
+        await Player.ClearAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StartPlayAttemptAsync(string streamUrl, int sessionVersion, int attemptNumber)
+    {
+        if (_isDisposed || sessionVersion != _playSessionVersion)
+        {
+            return;
+        }
+
+        _playAttemptNumber = attemptNumber;
+        _isLoading = true;
+        _isPlaying = false;
+        await InvokeAsync(StateHasChanged);
+
+        var mode = _streamContext?.IsFiniteStream == true ? PlaybackMode.Vod : PlaybackMode.Live;
+        await Player.OpenAsync(
+            streamUrl,
+            mode,
+            _streamContext,
+            BuildOverlayTitle(),
+            GetNetworkCachingMilliseconds(mode));
+    }
+
+    private async Task RetryCurrentStreamStartupAfterFaultAsync(string reason)
+    {
+        if (_isDisposed || _isShuttingDown || _isRetryingStartupFault)
+        {
+            return;
+        }
+
+        var streamUrl = _streamUrl;
+        if (string.IsNullOrWhiteSpace(streamUrl))
+        {
+            return;
+        }
+
+        var maxRetries = Math.Clamp(AppSettings.Video.PlaybackRetry.MaxRetries, 0, 10);
+        var retryNumber = Math.Max(0, _playAttemptNumber - 1) + 1;
+        if (retryNumber > maxRetries)
+        {
+            Snackbar.Add(L["Player_PlaybackFailedAfterRetries", maxRetries], Severity.Error);
+            return;
+        }
+
+        _isRetryingStartupFault = true;
+        try
+        {
+            Logger.LogWarning(
+                "Native playback startup fault for stream {StreamName} ({StreamId}): {Reason}. Retrying ({RetryNumber}/{MaxRetries}).",
+                CurrentStreamNameForLog,
+                CurrentStreamIdForLog,
+                reason,
+                retryNumber,
+                maxRetries);
+            Snackbar.Add(L["Player_PlaybackStartupRetrying", retryNumber, maxRetries], Severity.Warning);
+            var retryDelay = TimeSpan.FromSeconds(Math.Clamp(AppSettings.Video.PlaybackRetry.RetryDelaySeconds, 0, 60));
+            if (retryDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(retryDelay);
+            }
+
+            if (!_isDisposed && !_isShuttingDown && string.Equals(_streamUrl, streamUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                await StartPlayAttemptAsync(streamUrl, _playSessionVersion, _playAttemptNumber + 1);
+            }
+        }
+        finally
+        {
+            _isRetryingStartupFault = false;
+        }
+    }
+
+    private int GetNetworkCachingMilliseconds(PlaybackMode mode)
+    {
+        return mode == PlaybackMode.Live ? Player.LiveNetworkCachingMilliseconds : 1000;
+    }
+
+    private string CurrentStreamNameForLog =>
+        (_streamContext ?? PlaybackStreamContext.Unknown).StreamNameForLog;
+
+    private string CurrentStreamIdForLog =>
+        (_streamContext ?? PlaybackStreamContext.Unknown).StreamIdForLog;
+}

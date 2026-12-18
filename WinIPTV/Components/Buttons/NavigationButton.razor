@@ -1,0 +1,138 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using WinIPTV.Services
+@implements IDisposable
+@inject AppState AppState
+@inject NativePlayerBridge NativePlayer
+
+<MudTooltip @key="@_currentUrl" Text="@Tooltip">
+	<MudIconButton Icon="@Icon"
+				   OnClick="@GoToPage"
+				   Size="@Size"
+				   Color="@Color"
+				   Disabled="@_isDisabled"
+				   Class="@(_isBusy && !string.IsNullOrWhiteSpace(Class) ? Class : null)" />
+</MudTooltip>
+
+@code {
+
+	private string? _currentUrl;
+	private bool _onPage;
+	private bool _isBusy;
+	private bool _isAuthenticated;
+	private bool _isAuthenticationCompleted;
+	private bool _isDisabled =>
+		(_onPage || AppState.IsBusy || !_isAuthenticated || !_isAuthenticationCompleted)
+		&&
+		!_isBusy;
+
+	[Parameter]
+	public string Icon { get; set; } = Icons.Material.Filled.ImageNotSupported;
+
+	[Parameter]
+	public Size Size { get; set; } = Size.Medium;
+
+	[Parameter]
+	public Color Color { get; set; } = Color.Inherit;
+
+	[Parameter]
+	public bool Disabled { get; set; }
+
+	[Parameter]
+	public string Class { get; set; } = string.Empty;
+
+	[Parameter]
+	public string Tooltip { get; set; } = string.Empty;
+
+	[Parameter]
+	public string PageUrl { get; set; } = "/";
+
+	protected override void OnInitialized()
+	{
+		AppState.BusyStatusChanged += OnUpdateState;
+		AppState.PageUrlChanged += OnUpdateState;
+		AppState.UserAuthenticationCompleted += OnUserAuthenticationCompleted;
+		AppState.UserAuthenticationChanged += OnUserAuthenticationChanged;
+	}
+
+	public void Dispose()
+	{
+		AppState.BusyStatusChanged -= OnUpdateState;
+		AppState.PageUrlChanged -= OnUpdateState;
+		AppState.UserAuthenticationCompleted -= OnUserAuthenticationCompleted;
+		AppState.UserAuthenticationChanged -= OnUserAuthenticationChanged;
+	}
+
+	private void OnUpdateState()
+	{
+		_currentUrl = AppState.PageUrl;
+		_onPage = IsCurrentPage(_currentUrl, PageUrl);
+		InvokeAsync(StateHasChanged);
+	}
+
+	protected override void OnParametersSet()
+	{
+		_currentUrl = AppState.PageUrl;
+		_onPage = IsCurrentPage(_currentUrl, PageUrl);
+		_isAuthenticated = AppState.IsUserAuthenticated;
+		_isAuthenticationCompleted = AppState.AuthenticationCompleted;
+	}
+
+	private void OnUserAuthenticationChanged()
+	{
+		_isAuthenticated = AppState.IsUserAuthenticated;
+	}
+
+	private void OnUserAuthenticationCompleted()
+	{
+		_isAuthenticationCompleted = AppState.AuthenticationCompleted;
+	}
+
+    private async Task GoToPage()
+    {
+		if (!_onPage && !AppState.IsBusy)
+		{
+			_isBusy = true;
+			AppState.SetBusyStatus(BusyStatus.NoShowBusy(this));
+			await InvokeAsync(StateHasChanged);
+			if (ShouldPrepareNativePlayerForNavigation(PageUrl))
+			{
+				await NativePlayer.PrepareForPageNavigationAsync();
+			}
+
+			AppState.NavigateTo(PageUrl);
+			_isBusy = false;
+			AppState.SetBusyStatus(BusyStatus.Reset(this));
+			await InvokeAsync(StateHasChanged);
+		}
+	}
+
+	private static bool ShouldPrepareNativePlayerForNavigation(string pageUrl)
+	{
+		return string.Equals(pageUrl, "/", StringComparison.OrdinalIgnoreCase)
+			|| string.Equals(pageUrl, "/Settings/Preferences", StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static bool IsCurrentPage(string? currentUrl, string pageUrl)
+	{
+		return string.Equals(
+			NormalizePath(currentUrl),
+			NormalizePath(pageUrl),
+			StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static string NormalizePath(string? url)
+	{
+		if (string.IsNullOrWhiteSpace(url))
+		{
+			return "/";
+		}
+
+		var path = url.Split('?', '#')[0].TrimEnd('/');
+		return string.IsNullOrEmpty(path) ? "/" : path;
+	}
+}

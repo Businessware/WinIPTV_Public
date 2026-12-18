@@ -1,0 +1,196 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using MudBlazor
+@using WinIPTV
+@using WinIPTV.Components.State
+@using WinIPTV.Components.Images
+@using WinIPTV.Components.Menus
+@using WinIPTV.Components.Wait
+@using WinIPTV.Properties
+@using WinIPTV.Components
+@using WinIPTV.Components.Buttons
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@using WinIPTV.Themes
+@using WinIPTV.Extensions
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ThemeService ThemeService
+@inject AppState AppState
+@inject AppIcons AppIcons
+@inject MainForm MainForm
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+@inject LocalStorageService LocalStorageService
+@inject IStringLocalizer<AppStrings> L
+
+@if (!_isShuttingDown)
+{
+	<MudPopoverProvider />
+	<MudDialogProvider />
+}
+<MudThemeProvider Theme="@ThemeService.CurrentTheme" IsDarkMode="_isDarkMode" />
+<AppReadyHandler>
+	<MudLayout>
+		<MudAppBar Elevation="1">
+			<MudStack Row="true">
+				<ThemedSvgImage ObjectFit="@ObjectFit.None"
+								ObjectPosition="@ObjectPosition.Center"
+								Class="mt-2"
+								Icon="@AppIcons.AppIcon_44x44"
+								Color="@(_iconColor)"
+								Width="44" Height="44" />
+				<MudText Style="@_winTextStyle">
+					Win
+				</MudText>
+				<MudText Style="margin-top: 2px; margin-left: -12px; font-size: 44px; font-weight: 500;">
+					IPTV
+				</MudText>
+			</MudStack>
+			<MudSpacer />
+			<NavigationButton PageUrl="/"
+							  Icon="@Icons.Material.Filled.LiveTv"
+							  Color="@Color.Inherit"
+							  Tooltip="@L["Common_IPTVServices"]" />
+			<NavigationButton PageUrl="/Settings/Preferences"
+							  Icon="@Icons.Material.Filled.DisplaySettings"
+							  Color="@Color.Inherit"
+							  Tooltip="@L["Navigation_Preferences"]" />
+			<FullScreenToggleButton OnFullScreenChanged="@OnFullScreenChanged" />
+			<DarkModeToggleButton IsDarkMode="_isDarkMode"
+								  AppearanceMode="@ThemeService.AppearanceMode"
+								  OnToggle="@OnDarkModeToggle" />
+			<ThemeSelector />
+			@* <ManualRefreshButton /> *@
+			<UserStateIndicator />
+			<CloseApplicationButton />
+		</MudAppBar>
+		<MudMainContent Class="mt-16 pl-3 pr-3 pt-4 pb-2">
+			<WaitSpinner Visible="@AppState.BusyStatus.IsBusy"
+						 Message="@AppState.BusyStatus.Message"
+						 Color="@AppState.BusyStatus.Color"
+						 BackColor="@AppState.BusyStatus.BackColor"
+						 ShowAnnotations="@AppState.BusyStatus.ShowAnnotations"
+						 DelayBeforeShowing="250" />
+			<div class="@_fadeClass">
+				@Body
+			</div>
+		</MudMainContent>
+	</MudLayout>
+</AppReadyHandler>
+
+<div id="blazor-error-ui" data-nosnippet>
+	@L["App_ErrorUnhandled"]
+	<a href="." class="reload">@L["App_Reload"]</a>
+	<span class="dismiss">🗙</span>
+</div>
+
+@code {
+
+	private bool _isDarkMode = false;
+	private bool _isShuttingDown;
+	private string _iconColor = null!;
+	private string _winTextStyle = null!;
+	private string? _fadeClass;
+
+	public string DarkLightModeButtonIcon => _isDarkMode switch
+	{
+		true => Icons.Material.Rounded.AutoMode,
+		false => Icons.Material.Outlined.DarkMode,
+	};
+
+	protected async override Task OnInitializedAsync()
+	{
+		await AppState.InitializeAsync(NavigationManager);
+		await LocalStorageService.InitializeAsync(JS);
+		await LocalStorageService.ClearAsync();
+		AppState.BusyStatusChanged += OnBusyStatusChanged;
+		AppState.ShutdownRequested += OnShutdownRequested;
+		AppState.HostShutdownRequested += OnShutdownRequested;
+		ThemeService.OnThemeChanged += OnThemeChanged;
+		MainForm.HasResized += OnMainFormHasResized;
+
+		string themeName = AppState.Preferences?.ThemeName ?? "Default";
+		bool isDarkMode = AppState.Preferences?.DarkTheme ?? false;
+		var appearanceMode = AppState.Preferences?.AppearanceMode ?? AppAppearanceMode.System;
+		ThemeService.SetThemeFromPreferences(themeName, appearanceMode, isDarkMode);
+
+		ApplyThemeState();
+	}
+
+	protected override void OnParametersSet()
+	{
+		_fadeClass = null;
+		StateHasChanged();
+
+		Task.Delay(1).ContinueWith(_ =>
+		{
+			_fadeClass = "fade-in";
+			InvokeAsync(StateHasChanged);
+		});
+	}
+
+	private void OnBusyStatusChanged()
+	{
+		InvokeAsync(StateHasChanged);
+	}
+
+	private void OnShutdownRequested()
+	{
+		_isShuttingDown = true;
+		InvokeAsync(StateHasChanged);
+	}
+
+	private async Task OnDarkModeToggle(bool isDarkMode)
+	{
+		var appearanceMode = isDarkMode ? AppAppearanceMode.Dark : AppAppearanceMode.Light;
+		ThemeService.SetAppearanceMode(appearanceMode);
+		if (AppState.Preferences is not null)
+		{
+			AppState.Preferences.AppearanceMode = appearanceMode;
+			AppState.Preferences.DarkTheme = ThemeService.IsDarkMode;
+			await AppState.SavePreferencesAsync();
+		}
+	}
+
+	private void OnMainFormHasResized()
+	{
+		var currentViewRect = MainForm.GetViewRectangle();
+		if (!AppState.ViewRectangle.IsSameSize(currentViewRect))
+		{
+			AppState.ViewRectangle = currentViewRect;
+		}
+	}
+
+	private void OnThemeChanged()
+	{
+		ApplyThemeState();
+		InvokeAsync(StateHasChanged);
+	}
+
+	private void ApplyThemeState()
+	{
+		_isDarkMode = ThemeService.IsDarkMode;
+		_iconColor = _isDarkMode ? AppThemes.AppIconColorDark : AppThemes.AppIconColorLight;
+		_winTextStyle = $"margin-top: 2px; font-size: 44px; font-weight: 500; color: {_iconColor}";
+	}
+
+	private void OnFullScreenChanged(bool isFullScreen)
+	{
+		//await Task.Delay(100);
+
+	}
+
+	public void Dispose()
+	{
+		AppState.BusyStatusChanged -= OnBusyStatusChanged;
+		AppState.ShutdownRequested -= OnShutdownRequested;
+		AppState.HostShutdownRequested -= OnShutdownRequested;
+		ThemeService.OnThemeChanged -= OnThemeChanged;
+		MainForm.HasResized -= OnMainFormHasResized;
+	}
+}

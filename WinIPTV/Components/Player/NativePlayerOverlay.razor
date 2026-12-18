@@ -1,0 +1,702 @@
+@implements IDisposable
+@using WinIPTV.Services
+@inject NativePlayerBridge Player
+@inject ThemeService ThemeService
+@inject AppState AppState
+@inject IJSRuntime JsRuntime
+@inject IStringLocalizer<AppStrings> L
+
+<MudThemeProvider Theme="@ThemeService.CurrentTheme" IsDarkMode="@ThemeService.IsDarkMode" />
+
+<div class="@LayerClass" style="@ThemeVariables" tabindex="0" @onkeydown="HandleKey">
+    @if (_snapshot.HasMedia)
+    {
+        <footer class="@TransportBarClass">
+            @if (IsMiniLive)
+            {
+                <div class="mini-live-row">
+                    <div class="mini-live-actions left">
+                        <button type="button" class="control-button primary mini" @onclick="TogglePlayPauseAsync" aria-label="@L["Player_PlayOrPause"]" data-tooltip="@L["Player_PlayPauseTooltip"]">
+                            <MudIcon Icon="@PlayIcon" Size="Size.Small" />
+                        </button>
+                        @if (_snapshot.HasError || _snapshot.IsLive)
+                        {
+                            <button type="button" class="control-button primary mini" @onclick="ReconnectAsync" aria-label="@L["Player_ReconnectLiveStream"]" data-tooltip="@L["Player_Reconnect"]">
+                                <MudIcon Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" />
+                            </button>
+                        }
+                    </div>
+
+                    <div class="mini-live-status" aria-label="@L["Player_LiveStream"]">
+                        <span class="live-dot"></span>
+                        <span>@L["Common_Live"]</span>
+                    </div>
+
+                    <div class="mini-live-actions right">
+                        <button type="button" class="control-button mini" @onclick="ToggleMuteAsync" aria-label="@L["Player_Mute"]" data-tooltip="@L["Player_Mute"]">
+                            <MudIcon Icon="@MuteIcon" Size="Size.Small" />
+                        </button>
+                        <button type="button" class="control-button mini" @onclick="ToggleFullscreenAsync" aria-label="@L["Player_Fullscreen"]" data-tooltip="@L["Player_Fullscreen"]">
+                            <MudIcon Icon="@FullscreenIcon" Size="Size.Small" />
+                        </button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                @if (ShowNextEpisodePrompt)
+                {
+                    <div class="series-next-episode-box">
+                        <div class="series-next-episode-title">@L["Player_NextEpisodeStartsSoon"]</div>
+                        <div class="series-next-episode-text">
+                            @L["Player_PlayNextEpisodePrompt", NextEpisodeTitle, NextCountdownText]
+                        </div>
+                        <div class="series-next-episode-actions">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.SkipNext"
+                                       OnClick="@PlayNextEpisodeAsync">@L["Player_PlayNextEpisode"]</MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Default"
+                                       Size="Size.Small"
+                                       OnClick="@CancelNextEpisodePrompt">@L["Common_Cancel"]</MudButton>
+                        </div>
+                    </div>
+                }
+
+                <div class="@TitleHeaderClass">
+                    @if (_snapshot.PlaybackMode == PlaybackMode.Vod)
+                    {
+                        <button type="button" class="native-player-back-button" @onclick="BackFromVodAsync" aria-label="@BackButtonLabel" data-tooltip="@BackButtonLabel">
+                            <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" />
+                        </button>
+                    }
+
+                    <div class="native-title-row" title="@TitleText">@TitleText</div>
+                </div>
+
+                <div class="timeline-row">
+                    @if (_snapshot.CanSeek)
+                    {
+                        <span class="time">@FormatTime(_snapshot.TimeMilliseconds)</span>
+                        <input class="timeline"
+                               type="range"
+                               min="0"
+                               max="@DurationSeconds"
+                               value="@CurrentSeconds"
+                               @oninput="SeekChanged" />
+                        <span class="time">@FormatTime(_snapshot.LengthMilliseconds)</span>
+                    }
+                    else
+                    {
+                        <span class="time">@FormatTime(_snapshot.TimeMilliseconds)</span>
+                        <div class="live-rail">
+                            <span class="live-dot"></span>
+                            <span>@L["Player_LiveUpper"]</span>
+                            @if (_snapshot.NetworkCachingMilliseconds > 0)
+                            {
+                                <span class="live-cache">@_snapshot.NetworkCachingMilliseconds ms cache</span>
+                            }
+                        </div>
+                        <span class="time">@L["Common_Live"]</span>
+                    }
+                </div>
+
+                <div class="controls-row">
+                    <div class="cluster">
+                        @if (_snapshot.CanSeek)
+                        {
+                            <button type="button" class="control-button primary" @onclick="BackTenAsync" aria-label="@L["Player_Back10Seconds"]" data-tooltip="@L["Player_Back10"]">
+                                <MudIcon Icon="@Icons.Material.Filled.Replay10" Size="Size.Small" />
+                            </button>
+                        }
+                        <button type="button" class="control-button primary" @onclick="TogglePlayPauseAsync" aria-label="@L["Player_PlayOrPause"]" data-tooltip="@L["Player_PlayPauseTooltip"]">
+                            <MudIcon Icon="@PlayIcon" Size="Size.Medium" />
+                        </button>
+                        @if (_snapshot.CanSeek)
+                        {
+                            <button type="button" class="control-button primary" @onclick="ForwardTenAsync" aria-label="@L["Player_Forward10Seconds"]" data-tooltip="@L["Player_Forward10"]">
+                                <MudIcon Icon="@Icons.Material.Filled.Forward10" Size="Size.Small" />
+                            </button>
+                        }
+                        <button type="button" class="control-button primary" @onclick="StopAsync" aria-label="@L["Player_Stop"]" data-tooltip="@L["Player_Stop"]">
+                            <MudIcon Icon="@Icons.Material.Filled.Stop" Size="Size.Small" />
+                        </button>
+                        @if (_snapshot.IsLive)
+                        {
+                            <button type="button" class="control-button primary" @onclick="ReconnectAsync" aria-label="@L["Player_ReconnectLiveStream"]" data-tooltip="@L["Player_Reconnect"]">
+                                <MudIcon Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" />
+                            </button>
+                        }
+                    </div>
+
+                    <div class="source-wrap">
+                        <span class="@StreamBadgeClass">@_snapshot.StreamTypeLabel</span>
+                        @if (ShowLiveCacheSelector)
+                        {
+                            <label class="live-cache-select" aria-label="@L["Player_LiveCache"]">
+                                <span>@L["Player_Cache"]</span>
+                                <select value="@_snapshot.NetworkCachingMilliseconds" @onchange="LiveCacheChanged">
+                                    <option value="500">500 ms</option>
+                                    <option value="1000">1000 ms</option>
+                                    <option value="1500">1500 ms</option>
+                                    <option value="3000">3000 ms</option>
+                                </select>
+                            </label>
+                        }
+                        <span class="@StatusClass">@_snapshot.StatusText</span>
+                    </div>
+
+                    <div class="cluster right">
+                        <button type="button" class="@DiagnosticsButtonClass" @onclick="ToggleDiagnostics" aria-label="@L["Player_PlaybackDiagnostics"]" data-tooltip="@L["Player_PlaybackDiagnostics"]">
+                            <MudIcon Icon="@Icons.Material.Filled.BugReport" Size="Size.Small" />
+                        </button>
+                        <button type="button"
+                                class="@SubtitleButtonClass"
+                                disabled="@(!_snapshot.HasSubtitleTracks)"
+                                @onclick="ToggleSubtitleMenu"
+                                aria-label="@SubtitleTooltip"
+                                data-tooltip="@SubtitleTooltip">
+                            <MudIcon Icon="@Icons.Material.Filled.Subtitles" Size="Size.Small" />
+                        </button>
+                        <button type="button"
+                                class="@AudioButtonClass"
+                                disabled="@(!_snapshot.HasAudioTracks)"
+                                @onclick="ToggleAudioMenu"
+                                aria-label="@AudioTooltip"
+                                data-tooltip="@AudioTooltip">
+                            <MudIcon Icon="@Icons.Material.Filled.GraphicEq" Size="Size.Small" />
+                        </button>
+                        <button type="button" class="control-button" @onclick="ToggleMuteAsync" aria-label="@L["Player_Mute"]" data-tooltip="@L["Player_Mute"]">
+                            <MudIcon Icon="@MuteIcon" Size="Size.Small" />
+                        </button>
+                        <input class="volume"
+                               type="range"
+                               min="0"
+                               max="100"
+                               value="@_snapshot.Volume"
+                               @oninput="VolumeChanged" />
+                        <button type="button" class="control-button" @onclick="ToggleFullscreenAsync" aria-label="@L["Player_Fullscreen"]" data-tooltip="@L["Player_Fullscreen"]">
+                            <MudIcon Icon="@FullscreenIcon" Size="Size.Small" />
+                        </button>
+                    </div>
+                </div>
+
+                @if (_subtitleMenuOpen && _snapshot.HasSubtitleTracks)
+                {
+                    <div class="track-strip" role="listbox" aria-label="@L["Player_SubtitleTracks"]">
+                        <button type="button"
+                                class="track-page-button"
+                                disabled="@(!CanPageSubtitlesLeft)"
+                                @onclick="PageSubtitlesLeft">
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small" />
+                        </button>
+
+                        @foreach (var option in VisibleSubtitleOptions)
+                        {
+                            <button type="button" class="@SubtitleOptionClass(option.Id)" @onclick="() => SelectSubtitleAsync(option.Id)">
+                                <MudIcon Icon="@TrackOptionIcon(_snapshot.SelectedSubtitleTrackId, option.Id, Icons.Material.Filled.SubtitlesOff, Icons.Material.Filled.Subtitles)" Size="Size.Small" />
+                                <span>@option.Name</span>
+                            </button>
+                        }
+
+                        @for (var index = VisibleSubtitleOptions.Count; index < TrackPageSize; index++)
+                        {
+                            <span class="track-option placeholder"></span>
+                        }
+
+                        <button type="button"
+                                class="track-page-button"
+                                disabled="@(!CanPageSubtitlesRight)"
+                                @onclick="PageSubtitlesRight">
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" />
+                        </button>
+                    </div>
+                }
+
+                @if (_audioMenuOpen && _snapshot.HasAudioTracks)
+                {
+                    <div class="track-strip" role="listbox" aria-label="@L["Player_AudioTracks"]">
+                        <button type="button"
+                                class="track-page-button"
+                                disabled="@(!CanPageAudioLeft)"
+                                @onclick="PageAudioLeft">
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small" />
+                        </button>
+
+                        @foreach (var option in VisibleAudioOptions)
+                        {
+                            <button type="button" class="@AudioOptionClass(option.Id)" @onclick="() => SelectAudioAsync(option.Id)">
+                                <MudIcon Icon="@TrackOptionIcon(_snapshot.SelectedAudioTrackId, option.Id, Icons.Material.Filled.GraphicEq, Icons.Material.Filled.GraphicEq)" Size="Size.Small" />
+                                <span>@option.Name</span>
+                            </button>
+                        }
+
+                        @for (var index = VisibleAudioOptions.Count; index < TrackPageSize; index++)
+                        {
+                            <span class="track-option placeholder"></span>
+                        }
+
+                        <button type="button"
+                                class="track-page-button"
+                                disabled="@(!CanPageAudioRight)"
+                                @onclick="PageAudioRight">
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" />
+                        </button>
+                    </div>
+                }
+            }
+
+            @if (ShowDiagnostics && !IsMiniLive)
+            {
+                <section class="diagnostics-panel" aria-label="@L["Player_PlaybackDiagnostics"]">
+                    <div class="diagnostics-title">
+                        <div class="diagnostics-title-text">
+                            <MudIcon Icon="@Icons.Material.Filled.BugReport" Size="Size.Small" />
+                            <span>@L["Player_PlaybackDiagnostics"]</span>
+                        </div>
+                        <button type="button"
+                                class="diagnostics-copy"
+                                disabled="@(_snapshot.DiagnosticLines.Count == 0)"
+                                @onclick="CopyDiagnosticsAsync"
+                                aria-label="@CopyDiagnosticsTooltip"
+                                data-tooltip="@CopyDiagnosticsTooltip">
+                            <MudIcon Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" />
+                        </button>
+                    </div>
+                    @if (_snapshot.DiagnosticLines.Count == 0)
+                    {
+                        <div class="diagnostics-empty">@L["Player_NoDiagnosticsYet"]</div>
+                    }
+                    else
+                    {
+                        <pre>@DiagnosticText</pre>
+                    }
+                </section>
+            }
+        </footer>
+    }
+</div>
+
+@code {
+    private PlayerSnapshot _snapshot = PlayerSnapshot.Empty;
+    private bool _subtitleMenuOpen;
+    private bool _audioMenuOpen;
+    private bool _copiedDiagnostics;
+    private bool _nextPromptCancelled;
+    private bool _nextPromptOverlayVisible;
+    private int _subtitlePageIndex;
+    private int _audioPageIndex;
+    private string _lastPromptSource = string.Empty;
+    private string _lastPromptNextUrl = string.Empty;
+
+    private const int TrackPageSize = 4;
+    private const long NextEpisodePromptSeconds = 60;
+
+    private string LayerClass => _snapshot.ControlsVisible ? "player-layer visible" : "player-layer hidden";
+    private string PlayIcon => _snapshot.IsPlaying ? Icons.Material.Filled.Pause : Icons.Material.Filled.PlayArrow;
+    private string MuteIcon => _snapshot.IsMuted || _snapshot.Volume == 0 ? Icons.Material.Filled.VolumeOff : Icons.Material.Filled.VolumeUp;
+    private string FullscreenIcon => _snapshot.IsFullscreen ? Icons.Material.Filled.FullscreenExit : Icons.Material.Filled.Fullscreen;
+    private string SubtitleTooltip => _snapshot.HasSubtitleTracks ? L["Player_Subtitles"] : L["Player_NoSubtitles"];
+    private string AudioTooltip => _snapshot.HasAudioTracks ? L["Player_AudioTracks"] : L["Player_NoAudioTracks"];
+    private string SubtitleButtonClass => _snapshot.SelectedSubtitleTrackId >= 0 ? "control-button primary" : "control-button";
+    private string AudioButtonClass => _audioMenuOpen ? "control-button primary" : "control-button";
+    private string DiagnosticsButtonClass => ShowDiagnostics ? "control-button primary" : "control-button";
+    private string StatusClass => _snapshot.HasError ? "status-pill error" : _snapshot.IsBuffering ? "status-pill info" : "status-pill";
+    private long DurationSeconds => Math.Max(1, _snapshot.LengthMilliseconds / 1000);
+    private long CurrentSeconds => Math.Clamp(_snapshot.TimeMilliseconds / 1000, 0, DurationSeconds);
+    private Palette Palette => ThemeService.IsDarkMode
+        ? ThemeService.CurrentTheme.PaletteDark
+        : ThemeService.CurrentTheme.PaletteLight;
+    private string ThemeVariables =>
+        $"--player-band-bg:{Palette.Surface};" +
+        $"--player-band-bg-2:{Palette.BackgroundGray};" +
+        $"--player-text:{Palette.TextPrimary};" +
+        $"--player-text-muted:{Palette.TextSecondary};" +
+        $"--player-primary:{Palette.Primary};" +
+        $"--player-line:{Palette.LinesDefault};" +
+        $"--player-select-bg:{Palette.Surface};" +
+        $"--player-hover:{Palette.Primary}22;";
+    private IReadOnlyList<TrackSnapshot> SubtitleOptions => new[] { new TrackSnapshot(-1, L["Player_Off"].Value) }
+        .Concat(_snapshot.SubtitleTracks)
+        .ToArray();
+    private IReadOnlyList<TrackSnapshot> VisibleSubtitleOptions => SubtitleOptions
+        .Skip(_subtitlePageIndex * TrackPageSize)
+        .Take(TrackPageSize)
+        .ToArray();
+    private IReadOnlyList<TrackSnapshot> VisibleAudioOptions => _snapshot.AudioTracks
+        .Skip(_audioPageIndex * TrackPageSize)
+        .Take(TrackPageSize)
+        .ToArray();
+    private bool CanPageSubtitlesLeft => _subtitlePageIndex > 0;
+    private bool CanPageSubtitlesRight => (_subtitlePageIndex + 1) * TrackPageSize < SubtitleOptions.Count;
+    private bool CanPageAudioLeft => _audioPageIndex > 0;
+    private bool CanPageAudioRight => (_audioPageIndex + 1) * TrackPageSize < _snapshot.AudioTracks.Count;
+    private bool ShowDiagnostics => _snapshot.DiagnosticsVisible || _snapshot.HasError;
+    private bool IsMiniLive => _snapshot.ChromeLayout == PlayerChromeLayout.MiniLive;
+    private bool ShowLiveCacheSelector => _snapshot.IsLive && _snapshot.ChromeLayout == PlayerChromeLayout.FullLive;
+    private string TransportBarClass =>
+        IsMiniLive
+            ? "transport-bar mini-live"
+            : ShowNextEpisodePrompt ? "transport-bar with-next-prompt" : "transport-bar";
+    private string DiagnosticText => string.Join(Environment.NewLine, _snapshot.DiagnosticLines.TakeLast(12));
+    private string CopyDiagnosticsTooltip => _copiedDiagnostics ? L["Player_Copied"] : L["Player_CopyDiagnostics"];
+    private string TitleText => string.IsNullOrWhiteSpace(_snapshot.OverlayTitle)
+        ? _snapshot.StreamTypeLabel
+        : _snapshot.OverlayTitle;
+    private string TitleHeaderClass => _snapshot.PlaybackMode == PlaybackMode.Vod
+        ? "native-title-header with-back-button"
+        : "native-title-header";
+    private string StreamBadgeClass => _snapshot.IsLive ? "stream-badge live" : "stream-badge";
+    private string BackButtonLabel => string.IsNullOrWhiteSpace(_snapshot.BackButtonLabel)
+        ? L["Common_Back"]
+        : _snapshot.BackButtonLabel;
+    private long RemainingSeconds => _snapshot.LengthMilliseconds > 0
+        ? (long)Math.Ceiling(Math.Max(0, _snapshot.LengthMilliseconds - _snapshot.TimeMilliseconds) / 1000d)
+        : 0;
+    private bool ShowNextEpisodePrompt =>
+        _snapshot.PlaybackMode == PlaybackMode.Vod
+        && _snapshot.HasMedia
+        && !_snapshot.IsFinished
+        && !_nextPromptCancelled
+        && !string.IsNullOrWhiteSpace(_snapshot.NextItemUrl)
+        && RemainingSeconds is > 0 and <= NextEpisodePromptSeconds;
+    private string NextCountdownText => $"{Math.Max(1, RemainingSeconds)}s";
+    private string NextEpisodeTitle => string.IsNullOrWhiteSpace(_snapshot.NextItemTitle)
+        ? L["Player_TheNextEpisode"].Value
+        : _snapshot.NextItemTitle;
+
+    protected override void OnInitialized()
+    {
+        _snapshot = Player.Snapshot;
+        Player.StateChanged += OnStateChanged;
+        ThemeService.OnThemeChanged += OnThemeChanged;
+    }
+
+    private void OnStateChanged(object? sender, PlayerSnapshot snapshot)
+    {
+        var wasTrackPickerOpen = _subtitleMenuOpen || _audioMenuOpen;
+        _snapshot = snapshot;
+        ResetNextPromptIfPlaybackChanged(snapshot);
+        SyncNextPromptOverlayVisibility();
+        if (!snapshot.HasSubtitleTracks)
+        {
+            _subtitleMenuOpen = false;
+            _subtitlePageIndex = 0;
+        }
+        else
+        {
+            ClampSubtitlePage();
+        }
+
+        if (!snapshot.HasAudioTracks)
+        {
+            _audioMenuOpen = false;
+            _audioPageIndex = 0;
+        }
+        else
+        {
+            ClampAudioPage();
+        }
+
+        if (wasTrackPickerOpen && !_subtitleMenuOpen && !_audioMenuOpen)
+        {
+            _ = Player.SetTrackPickerVisibleAsync(false);
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void OnThemeChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private Task HandleKey(KeyboardEventArgs args)
+    {
+        return args.Key switch
+        {
+            " " => Player.TogglePlayPauseAsync(),
+            "ArrowLeft" when _snapshot.CanSeek => Player.SeekRelativeAsync(-10000),
+            "ArrowRight" when _snapshot.CanSeek => Player.SeekRelativeAsync(10000),
+            "f" or "F11" => Player.ToggleFullscreenAsync(),
+            "Escape" when _snapshot.IsFullscreen => Player.ToggleFullscreenAsync(),
+            _ => Task.CompletedTask
+        };
+    }
+
+    private Task SeekChanged(ChangeEventArgs args)
+    {
+        if (long.TryParse(Convert.ToString(args.Value), out var seconds))
+        {
+            return Player.SeekAsync(seconds * 1000);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private Task BackTenAsync() => Player.SeekRelativeAsync(-10000);
+    private Task ForwardTenAsync() => Player.SeekRelativeAsync(10000);
+    private Task ReconnectAsync() => Player.ReconnectAsync();
+    private Task StopAsync() => Player.StopAsync();
+    private Task TogglePlayPauseAsync() => Player.TogglePlayPauseAsync();
+    private Task ToggleMuteAsync() => Player.ToggleMuteAsync();
+    private Task ToggleFullscreenAsync() => Player.ToggleFullscreenAsync();
+    private async Task ToggleDiagnostics()
+    {
+        var nextVisible = !ShowDiagnostics;
+        if (nextVisible)
+        {
+            _subtitleMenuOpen = false;
+            _audioMenuOpen = false;
+            await Player.SetTrackPickerVisibleAsync(false);
+        }
+
+        await Player.SetDiagnosticsVisibleAsync(nextVisible);
+    }
+
+    private async Task BackFromVodAsync()
+    {
+        await Player.SetPlayerOverlayExpandedAsync(false);
+        await Player.StopAsync();
+        await Player.HideAsync();
+        if (!string.IsNullOrWhiteSpace(_snapshot.ReturnUrl))
+        {
+            AppState.NavigateTo(_snapshot.ReturnUrl);
+            return;
+        }
+
+        var movieId = AppState.VodStreamSelection.Stream?.Id ?? 0;
+        AppState.NavigateTo(movieId > 0 ? $"/movies/{movieId}" : "/movies");
+    }
+
+    private void ResetNextPromptIfPlaybackChanged(PlayerSnapshot snapshot)
+    {
+        if (string.Equals(_lastPromptSource, snapshot.Source, StringComparison.Ordinal)
+            && string.Equals(_lastPromptNextUrl, snapshot.NextItemUrl, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastPromptSource = snapshot.Source;
+        _lastPromptNextUrl = snapshot.NextItemUrl;
+        _nextPromptCancelled = false;
+        _nextPromptOverlayVisible = false;
+        _ = Player.SetPlayerOverlayExpandedAsync(false);
+    }
+
+    private void SyncNextPromptOverlayVisibility()
+    {
+        var shouldShow = ShowNextEpisodePrompt;
+        if (_nextPromptOverlayVisible == shouldShow)
+        {
+            return;
+        }
+
+        _nextPromptOverlayVisible = shouldShow;
+        _ = Player.SetPlayerOverlayExpandedAsync(shouldShow);
+    }
+
+    private async Task PlayNextEpisodeAsync()
+    {
+        var nextUrl = _snapshot.NextItemUrl;
+        if (string.IsNullOrWhiteSpace(nextUrl))
+        {
+            return;
+        }
+
+        _nextPromptOverlayVisible = false;
+        await Player.SetPlayerOverlayExpandedAsync(false);
+        await Player.StopAsync();
+        AppState.NavigateTo(nextUrl);
+    }
+
+    private async Task CancelNextEpisodePrompt()
+    {
+        _nextPromptCancelled = true;
+        _nextPromptOverlayVisible = false;
+        await Player.SetPlayerOverlayExpandedAsync(false);
+    }
+
+    private async Task CopyDiagnosticsAsync()
+    {
+        if (_snapshot.DiagnosticLines.Count == 0)
+        {
+            return;
+        }
+
+        await JsRuntime.InvokeVoidAsync("winIptv.copyText", string.Join(Environment.NewLine, _snapshot.DiagnosticLines));
+        _copiedDiagnostics = true;
+        await Task.Delay(1200);
+        _copiedDiagnostics = false;
+    }
+
+    private void ToggleSubtitleMenu()
+    {
+        if (_snapshot.HasSubtitleTracks)
+        {
+            _subtitleMenuOpen = !_subtitleMenuOpen;
+            _audioMenuOpen = false;
+            if (_subtitleMenuOpen)
+            {
+                MoveSubtitlePageToSelectedTrack();
+                _ = Player.SetDiagnosticsVisibleAsync(false);
+            }
+
+            _ = Player.SetTrackPickerVisibleAsync(_subtitleMenuOpen);
+        }
+    }
+
+    private void ToggleAudioMenu()
+    {
+        if (_snapshot.HasAudioTracks)
+        {
+            _audioMenuOpen = !_audioMenuOpen;
+            _subtitleMenuOpen = false;
+            if (_audioMenuOpen)
+            {
+                MoveAudioPageToSelectedTrack();
+                _ = Player.SetDiagnosticsVisibleAsync(false);
+            }
+
+            _ = Player.SetTrackPickerVisibleAsync(_audioMenuOpen);
+        }
+    }
+
+    private async Task SelectSubtitleAsync(int trackId)
+    {
+        _subtitleMenuOpen = false;
+        await Player.SetTrackPickerVisibleAsync(false);
+        await Player.SelectSubtitleTrackAsync(trackId);
+    }
+
+    private async Task SelectAudioAsync(int trackId)
+    {
+        _audioMenuOpen = false;
+        await Player.SetTrackPickerVisibleAsync(false);
+        await Player.SelectAudioTrackAsync(trackId);
+    }
+
+    private string TrackOptionIcon(int selectedTrackId, int trackId, string offIcon, string onIcon)
+    {
+        if (selectedTrackId == trackId)
+        {
+            return Icons.Material.Filled.Check;
+        }
+
+        return trackId < 0 ? offIcon : onIcon;
+    }
+
+    private string SubtitleOptionClass(int trackId) =>
+        _snapshot.SelectedSubtitleTrackId == trackId ? "track-option selected" : "track-option";
+
+    private string AudioOptionClass(int trackId) =>
+        _snapshot.SelectedAudioTrackId == trackId ? "track-option selected" : "track-option";
+
+    private void PageSubtitlesLeft()
+    {
+        if (CanPageSubtitlesLeft)
+        {
+            _subtitlePageIndex--;
+        }
+    }
+
+    private void PageSubtitlesRight()
+    {
+        if (CanPageSubtitlesRight)
+        {
+            _subtitlePageIndex++;
+        }
+    }
+
+    private void PageAudioLeft()
+    {
+        if (CanPageAudioLeft)
+        {
+            _audioPageIndex--;
+        }
+    }
+
+    private void PageAudioRight()
+    {
+        if (CanPageAudioRight)
+        {
+            _audioPageIndex++;
+        }
+    }
+
+    private void MoveSubtitlePageToSelectedTrack()
+    {
+        _subtitlePageIndex = GetTrackPageIndex(SubtitleOptions, _snapshot.SelectedSubtitleTrackId);
+        ClampSubtitlePage();
+    }
+
+    private void MoveAudioPageToSelectedTrack()
+    {
+        _audioPageIndex = GetTrackPageIndex(_snapshot.AudioTracks, _snapshot.SelectedAudioTrackId);
+        ClampAudioPage();
+    }
+
+    private static int GetTrackPageIndex(IReadOnlyList<TrackSnapshot> options, int selectedTrackId)
+    {
+        var selectedIndex = options
+            .Select((option, index) => new { option.Id, index })
+            .FirstOrDefault(item => item.Id == selectedTrackId)
+            ?.index ?? 0;
+
+        return selectedIndex / TrackPageSize;
+    }
+
+    private void ClampSubtitlePage()
+    {
+        _subtitlePageIndex = ClampTrackPage(_subtitlePageIndex, SubtitleOptions.Count);
+    }
+
+    private void ClampAudioPage()
+    {
+        _audioPageIndex = ClampTrackPage(_audioPageIndex, _snapshot.AudioTracks.Count);
+    }
+
+    private static int ClampTrackPage(int pageIndex, int optionCount)
+    {
+        var maxPageIndex = Math.Max(0, (optionCount - 1) / TrackPageSize);
+        return Math.Clamp(pageIndex, 0, maxPageIndex);
+    }
+
+    private Task VolumeChanged(ChangeEventArgs args)
+    {
+        if (int.TryParse(Convert.ToString(args.Value), out var volume))
+        {
+            return Player.SetVolumeAsync(volume);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private Task LiveCacheChanged(ChangeEventArgs args)
+    {
+        if (int.TryParse(Convert.ToString(args.Value), out var milliseconds))
+        {
+            return Player.SetNetworkCachingAsync(milliseconds);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static string FormatTime(long milliseconds)
+    {
+        var time = TimeSpan.FromMilliseconds(Math.Max(0, milliseconds));
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours:0}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes:00}:{time.Seconds:00}";
+    }
+
+    public void Dispose()
+    {
+        _ = Player.SetPlayerOverlayExpandedAsync(false);
+        _ = Player.SetTrackPickerVisibleAsync(false);
+        Player.StateChanged -= OnStateChanged;
+        ThemeService.OnThemeChanged -= OnThemeChanged;
+    }
+}

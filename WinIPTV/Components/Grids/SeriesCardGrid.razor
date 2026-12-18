@@ -1,0 +1,275 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.EntityFrameworkCore
+@using WinIPTV.Components.Cards
+@using WinIPTV.Components.Search
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inject AppState AppState
+@inject IJSRuntime JS
+@inject ICrudRepository<SeriesItem> SeriesItemsRepo
+@inject ICrudRepository<SeriesEpisodeProgress> SeriesEpisodeProgressRepo
+@inject IStringLocalizer<AppStrings> L
+
+<div class="movie-grid-shell">
+	<MudPaper Elevation="0" Outlined="false" Class="movie-grid-control-box">
+		<MudStack Row="true" Spacing="1">
+			<SearchBox SearchText="@AppState.SeriesItemSelection.SeriesFilter"
+					   OnSearch="@OnSearchUpdatedInternal" />
+			@if (CanShowSelectedSeries)
+			{
+				<MudIconButton Color="Color.Default"
+							   Variant="@Variant.Filled"
+							   Class="movie-grid-show-selected"
+							   Icon="@Icons.Material.Outlined.Compress"
+							   Size="Size.Medium"
+							   DropShadow="false"
+							   OnClick="@ShowSelectedSeriesAsync"
+							   aria-label="@L["Media_GoToSelectedSeries"]" />
+			}
+		</MudStack>
+	</MudPaper>
+	<MudPaper id="@GridElementId"
+			  Class="movie-grid-scroll"
+			  Elevation="0"
+			  Outlined="true">
+		@if (_columns <= 0)
+		{
+			<div class="movie-grid-status">
+				<MudProgressCircular Indeterminate="true" Size="Size.Small" />
+			</div>
+		}
+		else
+		{
+			<Virtualize @ref="_virtualize"
+						ItemsProvider="@LoadRows"
+						Context="row"
+						ItemSize="@RowHeight"
+						OverscanCount="2">
+				<div class="movie-grid-row" style="@GetRowStyle()">
+					@foreach (var series in row.SeriesItems)
+					{
+						<SeriesCard Series="@series"
+									Selected="@(series.Id == AppState.SeriesItemSelection.Series?.Id)"
+									OnSelected="@OnSelectedSeries"
+									IsFavoriteChanged="@(isFavorite => OnFavoriteChangedAsync(series, isFavorite))" />
+					}
+				</div>
+			</Virtualize>
+		}
+	</MudPaper>
+</div>
+
+@code {
+	private const int CardWidth = 146;
+	private const int PosterHeight = 216;
+	private const int CopyHeight = 60;
+	private const int ColumnGap = 22;
+	private const int RowGap = 34;
+	private const int HorizontalPadding = 22;
+	private const int RowHeight = PosterHeight + CopyHeight + RowGap;
+	private const string GridElementId = "seriesGrid";
+
+	private Virtualize<SeriesGridRow>? _virtualize;
+	private int _columns;
+
+	[Parameter] public EventCallback<SeriesItem?> OnItemSelected { get; set; }
+	[Parameter] public EventCallback<string?> OnSearchUpdated { get; set; }
+	[Parameter] public EventCallback OnFavoritesChanged { get; set; }
+
+	private bool CanShowSelectedSeries =>
+		AppState.SeriesItemSelection.Series is not null;
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			await UpdateColumnCountAsync();
+			_ = RestoreSelectedSeriesAfterRenderAsync();
+		}
+	}
+
+	private async Task RestoreSelectedSeriesAfterRenderAsync()
+	{
+		await Task.Yield();
+		await ShowSelectedSeriesAsync(waitForReady: true);
+	}
+
+	public async Task RefreshDataAsync()
+	{
+		if (_virtualize is not null)
+		{
+			await _virtualize.RefreshDataAsync();
+		}
+
+		await InvokeAsync(StateHasChanged);
+	}
+
+	private async Task UpdateColumnCountAsync()
+	{
+		var width = await JS.InvokeAsync<int>("sizeHelper.getElementWidthById", GridElementId);
+		var availableWidth = Math.Max(0, width - (HorizontalPadding * 2));
+		var columns = Math.Max(1, (availableWidth + ColumnGap) / (CardWidth + ColumnGap));
+		if (_columns != columns)
+		{
+			_columns = columns;
+			await RefreshDataAsync();
+		}
+	}
+
+	private IQueryable<SeriesItem> GetSeriesQuery()
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		IQueryable<SeriesItem> query = SeriesItemsRepo.StreamAllAsync()
+			.Where(series => series.IptvServiceAccountId == serviceId);
+
+		var category = AppState.SeriesCategorySelection.Category;
+		if (category is not null)
+		{
+			if (category.IsFavorites)
+			{
+				query = query.Where(series => series.IsFavorite);
+			}
+			else if (category.IsContinueWatching)
+			{
+				var progressQuery = SeriesEpisodeProgressRepo.StreamAllAsync()
+					.Where(progress => progress.IptvServiceAccountId == serviceId
+						&& (progress.IsViewed || (!progress.IsViewed
+							&& progress.ResumePositionSeconds >= VodMovieProgressService.ResumeStartThresholdSeconds)));
+				query = query.Where(series => !series.IsViewed
+					&& progressQuery.Any(progress => progress.SeriesItemId == series.Id));
+			}
+			else if (!string.IsNullOrEmpty(category.CategoryId) && !category.IsAll)
+			{
+				query = query.Where(series => series.CategoryId == category.CategoryId);
+			}
+		}
+
+		var filter = AppState.SeriesItemSelection.SeriesFilter;
+		if (!string.IsNullOrWhiteSpace(filter))
+		{
+			var f = filter.ToLower();
+			query = query.Where(series =>
+				series.Name.ToLower().Contains(f)
+				|| (series.ReleaseYear != null && series.ReleaseYear.ToLower().Contains(f)));
+		}
+
+		if (category?.IsContinueWatching == true)
+		{
+			var progressQuery = SeriesEpisodeProgressRepo.StreamAllAsync()
+				.Where(progress => progress.IptvServiceAccountId == serviceId
+					&& (progress.IsViewed || (!progress.IsViewed
+						&& progress.ResumePositionSeconds >= VodMovieProgressService.ResumeStartThresholdSeconds)));
+			query = query
+				.OrderByDescending(series => progressQuery
+					.Where(progress => progress.SeriesItemId == series.Id)
+					.Max(progress => progress.LastWatchedAtUtc))
+				.ThenBy(series => series.Name);
+		}
+		else
+		{
+			query = query
+				.OrderBy(series => series.Name)
+				.ThenBy(series => series.Id);
+		}
+
+		return query;
+	}
+
+	private async ValueTask<ItemsProviderResult<SeriesGridRow>> LoadRows(ItemsProviderRequest request)
+	{
+		var columns = Math.Max(1, _columns);
+		var query = GetSeriesQuery();
+		var totalSeries = await query.CountAsync();
+		var totalRows = (int)Math.Ceiling(totalSeries / (double)columns);
+		var seriesItems = await query
+			.Skip(request.StartIndex * columns)
+			.Take(request.Count * columns)
+			.ToListAsync();
+
+		var rows = seriesItems
+			.Select((series, index) => new { series, index })
+			.GroupBy(entry => entry.index / columns)
+			.Select(group => new SeriesGridRow(
+				request.StartIndex + group.Key,
+				group.Select(entry => entry.series).ToList()))
+			.ToList();
+
+		return new ItemsProviderResult<SeriesGridRow>(rows, totalRows);
+	}
+
+	private string GetRowStyle() =>
+		$"grid-template-columns: repeat({_columns}, {CardWidth}px); min-height: {RowHeight}px;";
+
+	private async Task OnSearchUpdatedInternal(string? filterText)
+	{
+		AppState.SeriesItemSelection.SeriesFilter = filterText;
+		await RefreshDataAsync();
+		await OnSearchUpdated.InvokeAsync(filterText);
+	}
+
+	private async Task OnSelectedSeries(SeriesItem series)
+	{
+		AppState.SeriesItemSelection.Series = series;
+		await OnItemSelected.InvokeAsync(series);
+		await InvokeAsync(StateHasChanged);
+	}
+
+	public Task ShowSelectedSeriesAsync() =>
+		ShowSelectedSeriesAsync(waitForReady: true);
+
+	private async Task ShowSelectedSeriesAsync(bool waitForReady)
+	{
+		var selectedSeries = AppState.SeriesItemSelection.Series;
+		if (selectedSeries is null || _columns <= 0)
+		{
+			return;
+		}
+
+		var selectedIndex = await GetSelectedSeriesIndexAsync(selectedSeries);
+		if (selectedIndex < 0)
+		{
+			return;
+		}
+
+		var rowIndex = selectedIndex / Math.Max(1, _columns);
+		var scrollTop = rowIndex * RowHeight;
+		if (waitForReady)
+		{
+			await JS.InvokeVoidAsync("scrollHelper.setScrollTopWhenReady", GridElementId, scrollTop, 20, 50);
+			return;
+		}
+
+		await JS.InvokeVoidAsync("scrollHelper.setScrollTop", GridElementId, scrollTop);
+	}
+
+	private async Task<int> GetSelectedSeriesIndexAsync(SeriesItem selectedSeries)
+	{
+		var ids = await GetSeriesQuery()
+			.Select(series => series.Id)
+			.ToListAsync();
+		return ids.IndexOf(selectedSeries.Id);
+	}
+
+	private async Task OnFavoriteChangedAsync(SeriesItem series, bool isFavorite)
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		var persistedSeries = await SeriesItemsRepo.GetByIdAsync(series.Id);
+		if (persistedSeries is null || persistedSeries.IptvServiceAccountId != serviceId)
+		{
+			return;
+		}
+
+		persistedSeries.IsFavorite = isFavorite;
+		await SeriesItemsRepo.ReplaceAsync(persistedSeries);
+		series.IsFavorite = isFavorite;
+
+		if (AppState.SeriesItemSelection.Series?.Id == series.Id)
+		{
+			AppState.SeriesItemSelection.Series.IsFavorite = isFavorite;
+		}
+
+		await OnFavoritesChanged.InvokeAsync();
+	}
+
+	private sealed record SeriesGridRow(int Index, List<SeriesItem> SeriesItems);
+}

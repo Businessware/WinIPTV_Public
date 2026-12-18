@@ -1,0 +1,439 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/movies/{MovieId:int}/play"
+@page "/movies/{MovieId:int}/play/{StartMode}"
+@using System.Globalization
+@using Microsoft.Extensions.Logging
+@using WinIPTV.Components.Player
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inherits StateAwareBasePage
+@inject ICrudRepository<VodStream> VodStreamsRepo
+@inject IXtreamService XtreamService
+@inject NativePlayerBridge Player
+@inject VodMovieProgressService MovieProgressService
+@inject ILogger<MoviePlayer> Logger
+@inject IStringLocalizer<AppStrings> L
+
+<MudSnackbarProvider />
+<PageTitle>@PageTitle</PageTitle>
+
+<MudPaper Elevation="0" Outlined="false" Class="pa-0 movie-player-frame">
+	<div class="movie-player-page">
+		@if (_isLoading)
+		{
+			<div class="movie-player-status">
+				<MudProgressCircular Indeterminate="true"
+									 Size="Size.Large"
+									 Class="movie-player-loading-progress" />
+				<MudText Typo="Typo.body1" Class="movie-player-status-text">@L["Media_LoadingMovie"]</MudText>
+			</div>
+		}
+		else if (!string.IsNullOrWhiteSpace(_errorMessage))
+		{
+			<div class="movie-player-status">
+				<MudAlert Severity="Severity.Error" Variant="Variant.Filled">
+					@_errorMessage
+				</MudAlert>
+			</div>
+		}
+		else if (_movie is not null && !string.IsNullOrWhiteSpace(_streamUrl))
+		{
+			<VideoPlayer ActiveStreamTitle="@_movie.Name"
+						 SourceUrl="@_streamUrl"
+						 StreamContext="@BuildPlaybackContext()"
+						 FullScreen="true" />
+		}
+	</div>
+</MudPaper>
+
+@code {
+	[Parameter] public int MovieId { get; set; }
+	[Parameter] public string? StartMode { get; set; }
+
+	private VodStream? _movie;
+	private string? _streamUrl;
+	private string? _errorMessage;
+	private double? _durationSeconds;
+	private bool _isLoading = true;
+	private bool _completionPersisted;
+	private bool _stopPersisted;
+	private bool _navigatedAfterFinish;
+	private PlayerSnapshot? _lastVodSnapshot;
+	private Task? _finalProgressSaveTask;
+	private DateTime _lastPeriodicSaveAtUtc = DateTime.MinValue;
+	private double? _lastObservedPositionSeconds;
+	private readonly SemaphoreSlim _progressSaveLock = new(1, 1);
+	private static readonly TimeSpan PeriodicProgressSaveInterval = TimeSpan.FromSeconds(15);
+	private const double SeekProgressSaveThresholdSeconds = 5;
+
+	private bool ShouldResume =>
+		string.Equals(StartMode, "resume", StringComparison.OrdinalIgnoreCase)
+		&& VodMovieProgressService.CanResume(_movie);
+
+	protected override string PageTitle => L["Media_Movie"];
+	protected override string PageUrl => MovieId > 0 ? $"/movies/{MovieId}/play/{(ShouldResume ? "resume" : "start")}" : "/movies";
+
+	protected override void OnInitializing()
+	{
+		Player.StateChanged += OnPlayerStateChanged;
+	}
+
+	protected override async Task OnInitializedAsync()
+	{
+		await LoadMovieStreamAsync();
+	}
+
+	protected override async ValueTask OnDisposingAsync()
+	{
+		await (_finalProgressSaveTask ?? PersistFinalProgressAsync());
+		Player.StateChanged -= OnPlayerStateChanged;
+	}
+
+	private async Task LoadMovieStreamAsync()
+	{
+		_isLoading = true;
+		_errorMessage = null;
+		try
+		{
+			var serviceId = AppState.CurrentService?.Id ?? 0;
+			_movie = VodStreamsRepo.StreamAllAsync()
+				.FirstOrDefault(movie => movie.Id == MovieId && movie.IptvServiceAccountId == serviceId);
+
+			if (_movie is null)
+			{
+				_errorMessage = L["Media_MovieNotFound"];
+				return;
+			}
+
+			AppState.VodStreamSelection.Stream = _movie;
+
+			var result = await XtreamService.GetVodStreamUrlAsync(_movie);
+			if (result.Success && !string.IsNullOrWhiteSpace(result.Value))
+			{
+				_streamUrl = result.Value;
+				_durationSeconds = await ResolveMovieDurationSecondsAsync(_movie, _streamUrl);
+				return;
+			}
+
+			_errorMessage = result.ResultMessage ?? L["Media_MoviePlaybackUrlFailed"];
+			Logger.LogWarning(
+				"Could not get playback URL for movie {StreamName} ({StreamId}): {ResultMessage}",
+				_movie.Name,
+				_movie.StreamId,
+				result.ResultMessage);
+		}
+		finally
+		{
+			_isLoading = false;
+		}
+	}
+
+	private void BackToMovieDetails()
+	{
+		AppState.NavigateTo(MovieId > 0 ? $"/movies/{MovieId}" : "/movies");
+	}
+
+	private PlaybackStreamContext BuildPlaybackContext()
+	{
+		var context = PlaybackStreamContext.From(_movie) ?? PlaybackStreamContext.Unknown;
+		return context with
+		{
+			DurationSeconds = _durationSeconds,
+			StartPositionSeconds = GetValidResumePositionSeconds(_movie, _durationSeconds)
+		};
+	}
+
+	private double GetValidResumePositionSeconds(VodStream? movie, double? durationSeconds)
+	{
+		if (!ShouldResume)
+		{
+			return 0;
+		}
+
+		var position = Math.Max(0, movie?.ResumePositionSeconds ?? 0);
+		if (durationSeconds is > 0)
+		{
+			return Math.Min(position, Math.Max(0, durationSeconds.Value - 30));
+		}
+
+		return position;
+	}
+
+	private async Task<double?> ResolveMovieDurationSecondsAsync(VodStream movie, string streamUrl)
+	{
+		if (movie.DurationSeconds is > 0)
+		{
+			return movie.DurationSeconds;
+		}
+
+		var xtreamDuration = await GetXtreamDurationSecondsAsync(movie);
+		if (xtreamDuration is > 0)
+		{
+			await PersistMovieDurationSecondsAsync(movie, xtreamDuration.Value);
+			return xtreamDuration;
+		}
+
+		return null;
+	}
+
+	private void OnPlayerStateChanged(object? sender, PlayerSnapshot snapshot)
+	{
+		if (_movie is null || snapshot.PlaybackMode != PlaybackMode.Vod || !snapshot.HasMedia)
+		{
+			return;
+		}
+
+		if (snapshot.TimeMilliseconds > 0)
+		{
+			_lastVodSnapshot = snapshot;
+		}
+
+		if (snapshot.IsFinished)
+		{
+			_ = InvokeAsync(() => HandleFinishedPlaybackAsync(snapshot));
+			return;
+		}
+
+		if (string.Equals(snapshot.StatusText, "Stopped", StringComparison.OrdinalIgnoreCase))
+		{
+			_finalProgressSaveTask ??= InvokeAsync(PersistFinalProgressAsync);
+			return;
+		}
+
+		var positionSeconds = Math.Max(0, snapshot.TimeMilliseconds / 1000d);
+		var shouldSaveAfterSeek = ShouldSaveAfterPositionJump(positionSeconds);
+		_lastObservedPositionSeconds = positionSeconds;
+		if (shouldSaveAfterSeek)
+		{
+			_lastPeriodicSaveAtUtc = DateTime.UtcNow;
+			_ = InvokeAsync(() => PersistProgressAsync(snapshot, finished: false, force: true));
+			return;
+		}
+
+		if (!snapshot.IsPlaying || snapshot.TimeMilliseconds <= 0)
+		{
+			return;
+		}
+
+		var now = DateTime.UtcNow;
+		if (now - _lastPeriodicSaveAtUtc >= PeriodicProgressSaveInterval)
+		{
+			_lastPeriodicSaveAtUtc = now;
+			_ = InvokeAsync(() => PersistProgressAsync(snapshot, finished: false, force: false));
+		}
+	}
+
+	private bool ShouldSaveAfterPositionJump(double positionSeconds)
+	{
+		if (positionSeconds <= 0 || _lastObservedPositionSeconds is not { } lastPositionSeconds)
+		{
+			return false;
+		}
+
+		return Math.Abs(positionSeconds - lastPositionSeconds) >= SeekProgressSaveThresholdSeconds;
+	}
+
+	private Task PersistFinalProgressAsync()
+	{
+		if (_completionPersisted || _stopPersisted)
+		{
+			return Task.CompletedTask;
+		}
+
+		_stopPersisted = true;
+		var snapshot = _lastVodSnapshot ?? Player.Snapshot;
+		if (_lastVodSnapshot is null && !snapshot.HasMedia)
+		{
+			return Task.CompletedTask;
+		}
+
+		return PersistProgressAsync(snapshot, snapshot.IsFinished, force: true);
+	}
+
+	private async Task HandleFinishedPlaybackAsync(PlayerSnapshot snapshot)
+	{
+		if (_movie is null || _navigatedAfterFinish)
+		{
+			return;
+		}
+
+		await PersistProgressAsync(snapshot, finished: true, force: true);
+		if (_movie is null || _navigatedAfterFinish)
+		{
+			return;
+		}
+
+		_navigatedAfterFinish = true;
+		AppState.NavigateTo($"/movies/{_movie.Id}");
+	}
+
+	private async Task PersistProgressAsync(PlayerSnapshot snapshot, bool finished, bool force)
+	{
+		if (_movie is null || snapshot.PlaybackMode != PlaybackMode.Vod)
+		{
+			return;
+		}
+
+		if (finished && _completionPersisted)
+		{
+			return;
+		}
+
+		if (!force && snapshot.TimeMilliseconds <= 0)
+		{
+			return;
+		}
+
+		var lockTaken = false;
+		try
+		{
+			await _progressSaveLock.WaitAsync();
+			lockTaken = true;
+			var durationSeconds = GetSnapshotDurationSeconds(snapshot);
+			await MovieProgressService.SaveProgressAsync(
+				_movie.Id,
+				Math.Max(0, snapshot.TimeMilliseconds / 1000d),
+				durationSeconds,
+				finished);
+
+			if (finished)
+			{
+				_completionPersisted = true;
+			}
+
+			await RefreshMovieAfterProgressSaveAsync();
+		}
+		catch (ObjectDisposedException)
+		{
+		}
+		catch (Exception ex)
+		{
+			Logger.LogDebug(
+				ex,
+				"Could not persist movie progress for movie {StreamName} ({StreamId}).",
+				_movie.Name,
+				_movie.StreamId);
+		}
+		finally
+		{
+			if (lockTaken)
+			{
+				_progressSaveLock.Release();
+			}
+		}
+	}
+
+	private static double? GetSnapshotDurationSeconds(PlayerSnapshot snapshot) =>
+		snapshot.LengthMilliseconds > 0
+			? snapshot.LengthMilliseconds / 1000d
+			: null;
+
+	private async Task RefreshMovieAfterProgressSaveAsync()
+	{
+		if (_movie is null)
+		{
+			return;
+		}
+
+		var refreshedMovie = await VodStreamsRepo.GetByIdAsync(_movie.Id);
+		if (refreshedMovie is not null)
+		{
+			_movie = refreshedMovie;
+			AppState.VodStreamSelection.Stream = refreshedMovie;
+		}
+	}
+
+	private async Task<double?> GetXtreamDurationSecondsAsync(VodStream movie)
+	{
+		try
+		{
+			var result = await XtreamService.GetVodInfoAsync(movie);
+			if (!result.Success || result.Value is null)
+			{
+				Logger.LogDebug(
+					"Could not resolve Xtream duration for movie {StreamName} ({StreamId}): {ResultMessage}",
+					movie.Name,
+					movie.StreamId,
+					result.ResultMessage);
+				return null;
+			}
+
+			var details = result.Value.Details;
+			if (details.DurationSeconds is > 0)
+			{
+				return details.DurationSeconds.Value;
+			}
+
+			return ParseDurationSeconds(details.Duration);
+		}
+		catch (Exception ex)
+		{
+			Logger.LogDebug(
+				ex,
+				"Could not resolve Xtream duration for movie {StreamName} ({StreamId}).",
+				movie.Name,
+				movie.StreamId);
+			return null;
+		}
+	}
+
+	private async Task PersistMovieDurationSecondsAsync(VodStream movie, double durationSeconds)
+	{
+		if (durationSeconds <= 0)
+		{
+			return;
+		}
+
+		movie.DurationSeconds = durationSeconds;
+		try
+		{
+			await VodStreamsRepo.ReplaceAsync(movie);
+		}
+		catch (Exception ex)
+		{
+			Logger.LogDebug(
+				ex,
+				"Could not persist duration for movie {StreamName} ({StreamId}).",
+				movie.Name,
+				movie.StreamId);
+		}
+	}
+
+	private static double? ParseDurationSeconds(string? duration)
+	{
+		if (string.IsNullOrWhiteSpace(duration))
+		{
+			return null;
+		}
+
+		duration = duration.Trim();
+		if (TimeSpan.TryParse(duration, CultureInfo.InvariantCulture, out var timeSpan)
+			&& timeSpan.TotalSeconds > 0)
+		{
+			return timeSpan.TotalSeconds;
+		}
+
+		var compact = duration
+			.Replace("minutes", "min", StringComparison.OrdinalIgnoreCase)
+			.Replace("minute", "min", StringComparison.OrdinalIgnoreCase)
+			.Trim();
+
+		var parts = compact.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+		if (parts.Length > 0
+			&& double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+			&& number > 0)
+		{
+			return compact.Contains("min", StringComparison.OrdinalIgnoreCase)
+				? number * 60
+				: number * 60;
+		}
+
+		return null;
+	}
+
+}

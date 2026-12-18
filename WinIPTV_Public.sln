@@ -1,0 +1,101 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.1.11312.151
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinIPTV", "WinIPTV\WinIPTV.csproj", "{C42BDEEC-1C3B-457A-9CD2-6786AE665274}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Editor", "Editor", "{8EC462FD-D22E-90A8-E5CE-7E832BA40C5D}"
+	ProjectSection(SolutionItems) = preProject
+		.editorconfig = .editorconfig
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "docs", "docs", "{01D74DFC-ADBA-4BBA-9AAE-ADC610C971CD}"
+	ProjectSection(SolutionItems) = preProject
+		docs\architecture.md = docs\architecture.md
+		docs\common-commands.md = docs\common-commands.md
+		CONTRIBUTING.md = CONTRIBUTING.md
+		docs\known-issues.md = docs\known-issues.md
+		LICENSE.txt = LICENSE.txt
+		docs\m3u-playlist-manual.md = docs\m3u-playlist-manual.md
+		README.md = README.md
+		SECURITY.md = SECURITY.md
+		docs\xtream-api-manual.md = docs\xtream-api-manual.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Codex", "Codex", "{02EBF477-8058-4C4C-9A65-BDC332B7C9E4}"
+	ProjectSection(SolutionItems) = preProject
+		AGENTS.md = AGENTS.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "InnoSetup", "InnoSetup", "{4FB57E88-DEAB-47FE-B049-119CF3E1D8CA}"
+	ProjectSection(SolutionItems) = preProject
+		InnoSetup\WinIPTVSetup.iss = InnoSetup\WinIPTVSetup.iss
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "assets", "assets", "{99137C78-9F88-4B89-AE8A-858511C04253}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "images", "images", "{6D0FCADA-D6DB-4D01-B70A-4556B642DFCA}"
+	ProjectSection(SolutionItems) = preProject
+		assets\images\WinIPTV.svg = assets\images\WinIPTV.svg
+		assets\images\WinIPTV.vsdx = assets\images\WinIPTV.vsdx
+		assets\images\WinIPTV_24x24.svg = assets\images\WinIPTV_24x24.svg
+		assets\images\WinIPTV_36x36.svg = assets\images\WinIPTV_36x36.svg
+		assets\images\WinIPTV_44x44.svg = assets\images\WinIPTV_44x44.svg
+		assets\images\WinIPTV_512x512.svg = assets\images\WinIPTV_512x512.svg
+		assets\images\WinIPTV_fill_24x24.svg = assets\images\WinIPTV_fill_24x24.svg
+		assets\images\WinIPTV_full_dark.svg = assets\images\WinIPTV_full_dark.svg
+		assets\images\WinIPTV_full_dark_153x32.svg = assets\images\WinIPTV_full_dark_153x32.svg
+		assets\images\WinIPTV_full_dark_211x44.svg = assets\images\WinIPTV_full_dark_211x44.svg
+		assets\images\WinIPTV_full_light.svg = assets\images\WinIPTV_full_light.svg
+		assets\images\WinIPTV_full_light_153x32.svg = assets\images\WinIPTV_full_light_153x32.svg
+		assets\images\WinIPTV_full_light_211x44.svg = assets\images\WinIPTV_full_light_211x44.svg
+		assets\images\WinIPTV_icon.svg = assets\images\WinIPTV_icon.svg
+		assets\images\WinIPTV_icon_44x44.svg = assets\images\WinIPTV_icon_44x44.svg
+		assets\images\WinIPTV_icon_dark.svg = assets\images\WinIPTV_icon_dark.svg
+		assets\images\WinIPTV_icon_dark_44x44.svg = assets\images\WinIPTV_icon_dark_44x44.svg
+		assets\images\WinIPTV_icon_light.svg = assets\images\WinIPTV_icon_light.svg
+		assets\images\WinIPTV_icon_light_44x44.svg = assets\images\WinIPTV_icon_light_44x44.svg
+		assets\images\WinIPTV_icon_light_512x512.png = assets\images\WinIPTV_icon_light_512x512.png
+		assets\images\WinIPTV_icon_light_512x512.svg = assets\images\WinIPTV_icon_light_512x512.svg
+		assets\images\WinIPTV_Text_Dark.png = assets\images\WinIPTV_Text_Dark.png
+		assets\images\WinIPTV_Text_Dark.svg = assets\images\WinIPTV_Text_Dark.svg
+		assets\images\WinIPTV_Text_Light.png = assets\images\WinIPTV_Text_Light.png
+		assets\images\WinIPTV_Text_Light.svg = assets\images\WinIPTV_Text_Light.svg
+		assets\images\WinIPTV_win_icon.ico = assets\images\WinIPTV_win_icon.ico
+		assets\images\WinIPTV_win_icon.pdn = assets\images\WinIPTV_win_icon.pdn
+		assets\images\WinIPTV_win_icon.png = assets\images\WinIPTV_win_icon.png
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "screens", "screens", "{7B477E07-9F9F-4486-A2F1-BC26622BB164}"
+	ProjectSection(SolutionItems) = preProject
+		docs\screens\light_mode.jpg = docs\screens\light_mode.jpg
+		docs\screens\live_view.jpg = docs\screens\live_view.jpg
+		docs\screens\movie_poster.jpg = docs\screens\movie_poster.jpg
+		docs\screens\play.jpg = docs\screens\play.jpg
+		docs\screens\preferences.jpg = docs\screens\preferences.jpg
+		docs\screens\series_poster.jpg = docs\screens\series_poster.jpg
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{C42BDEEC-1C3B-457A-9CD2-6786AE665274}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C42BDEEC-1C3B-457A-9CD2-6786AE665274}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C42BDEEC-1C3B-457A-9CD2-6786AE665274}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C42BDEEC-1C3B-457A-9CD2-6786AE665274}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{6D0FCADA-D6DB-4D01-B70A-4556B642DFCA} = {99137C78-9F88-4B89-AE8A-858511C04253}
+		{7B477E07-9F9F-4486-A2F1-BC26622BB164} = {01D74DFC-ADBA-4BBA-9AAE-ADC610C971CD}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {AB6338E9-16F1-442E-9B7A-FA505EB8039E}
+	EndGlobalSection
+EndGlobal

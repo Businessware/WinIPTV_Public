@@ -1,0 +1,86 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/info"
+@using WinIPTV.Properties
+@inject IStringLocalizer<AppStrings> L
+@* @inherits StateAwareBasePage *@
+
+<MudPaper Class="mx-auto" Elevation="0" Outlined="true">
+	<MudText Typo="@Typo.h6" Class="pt-2 pb-1 pl-4">@L["Navigation_AboutWinIPTV"]</MudText>
+	<MudDivider Class="mb-6" />
+
+	<MudGrid>
+		@foreach (var info in AppInfo)
+		{
+			<MudItem xs="12">
+				<MudText Typo="@Typo.subtitle2" Class="pl-4 mt-n4" Color="Color.Primary">@info.Key</MudText>
+				<MudText Typo="@Typo.body2" Class="pl-4">@info.Value</MudText>
+				@if (AppInfo.Values.Last() != info.Value)
+				{
+					<MudDivider Class="mt-1" />
+				}
+				else
+				{
+					<div style="height: 6px;" />
+				}
+			</MudItem>
+		}
+	</MudGrid>
+
+	<MudDivider Class="mt-2 mb-4" />
+	<div class="px-4 pb-4">
+		<MudText Typo="Typo.subtitle2" Color="Color.Primary">@L["Info_OpenSourceLicense"]</MudText>
+		<MudText Typo="Typo.body2" Class="mt-1">
+			@L["Info_OpenSourceLicenseDescription"]
+		</MudText>
+		<MudText Typo="Typo.body2" Class="mt-2">
+			@L["Info_OpenSourceLicenseRationale"]
+		</MudText>
+
+		<MudStack Row="true" Spacing="2" Class="mt-4" Style="flex-wrap: wrap;">
+			<MudButton Variant="Variant.Outlined"
+					   Color="Color.Primary"
+					   StartIcon="@Icons.Material.Filled.Gavel"
+					   Href="https://www.gnu.org/licenses/gpl-3.0.html"
+					   Target="_blank">GPL-3.0-or-later</MudButton>
+			<MudButton Variant="Variant.Outlined"
+					   Color="Color.Primary"
+					   StartIcon="@Icons.Material.Filled.Verified"
+					   Href="https://opensource.org/license/gpl-3-0"
+					   Target="_blank">@L["Info_OsiLicensePage"]</MudButton>
+			<MudButton Variant="Variant.Outlined"
+					   Color="Color.Primary"
+					   StartIcon="@Icons.Material.Filled.Article"
+					   Href="/Settings/Licenses">@L["Info_ThirdPartyLicenses"]</MudButton>
+		</MudStack>
+	</div>
+</MudPaper>
+
+@code {
+
+	private Dictionary<string, string> AppInfo = new();
+
+	protected override void OnInitialized()
+	{
+		AppInfo = new()
+		{
+			{ L["Info_Product"], AssemblyInfo.Product ?? "WinIPTV" },
+			{ L["Info_Version"], AssemblyInfo.ProductVersion ?? AssemblyInfo.InformationalVersion ?? L["Info_Unknown"] },
+			{ L["Info_FullVersion"], AssemblyInfo.InformationalVersion ?? L["Info_Unknown"] },
+			{ L["Info_FileVersion"], AssemblyInfo.FileVersion ?? L["Info_Unknown"] },
+			{ L["Info_AssemblyVersion"], AssemblyInfo.AssemblyVersion ?? L["Info_Unknown"] },
+			{ L["Info_Description"], AssemblyInfo.Description ?? string.Empty },
+			{ L["Info_Copyright"], AssemblyInfo.Copyright ?? string.Empty },
+		};
+
+		if (AssemblyInfo.SourceRevisionId is { Length: > 0 } sourceRevisionId)
+		{
+			AppInfo.Add(L["Info_SourceRevision"], sourceRevisionId);
+		}
+	}
+}
+

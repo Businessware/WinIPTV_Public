@@ -1,0 +1,609 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inject AppState AppState
+@inject ThemeService ThemeService
+@inject IptvServiceAccountManager IptvServiceAccountManager
+@inject ICrudRepository<LiveStream> LiveStreamsRepo
+@inject ICrudRepository<LiveCategory> LiveCategoriesRepo
+@inject ICrudRepository<VodStream> VodStreamsRepo
+@inject ICrudRepository<VodCategory> VodCategoriesRepo
+@inject ICrudRepository<SeriesItem> SeriesItemsRepo
+@inject ICrudRepository<SeriesCategory> SeriesCategoriesRepo
+@inject VodMovieProgressService MovieProgressService
+@inject SeriesEpisodeProgressService SeriesProgressService
+@inject ISnackbar SnackbarService
+@inject IDialogService DialogService
+@inject IStringLocalizer<AppStrings> L
+@implements IDisposable
+
+<MudStack Spacing="3" Class="mx-auto">
+	<MudPaper Outlined="true" Elevation="0" Class="pa-4">
+		<MudStack Spacing="2">
+			<MudText Typo="Typo.h6">@L["Preferences_Appearance"]</MudText>
+			<MudSelect T="AppAppearanceMode"
+					   Label="@L["Preferences_ColorMode"]"
+					   Value="@_appearanceMode"
+					   ValueChanged="@OnAppearanceModeChanged"
+					   Variant="@Variant.Outlined"
+					   Dense="true"
+					   HelperText="@_appearanceHelperText">
+				<MudSelectItem T="AppAppearanceMode" Value="@AppAppearanceMode.System">
+					@L["Preferences_FollowWindows"]
+				</MudSelectItem>
+				<MudSelectItem T="AppAppearanceMode" Value="@AppAppearanceMode.Light">
+					@L["Theme_Light"]
+				</MudSelectItem>
+				<MudSelectItem T="AppAppearanceMode" Value="@AppAppearanceMode.Dark">
+					@L["Theme_Dark"]
+				</MudSelectItem>
+			</MudSelect>
+		</MudStack>
+	</MudPaper>
+
+	<MudPaper Outlined="true" Elevation="0" Class="pa-4">
+		<MudStack Spacing="2">
+			<MudText Typo="Typo.h6">@L["Preferences_MovieMetadata"]</MudText>
+			<MudText Typo="Typo.body2">
+				@L["Preferences_MovieMetadataDescription"]
+			</MudText>
+			<MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+				<MudTextField T="string"
+							  Value="@_tmdbApiKey"
+							  ValueChanged="@OnTmdbApiKeyChanged"
+							  Label="@L["Preferences_TmdbApiKey"]"
+							  Variant="@Variant.Outlined"
+							  InputType="@InputType.Password"
+							  Adornment="@Adornment.End"
+							  AdornmentIcon="@Icons.Material.Filled.Key"
+							  Class="flex-grow-1" />
+				<MudButton Variant="@Variant.Outlined"
+						   Color="@Color.Default"
+						   StartIcon="@Icons.Material.Filled.Clear"
+						   Disabled="@string.IsNullOrWhiteSpace(_tmdbApiKey)"
+						   OnClick="@ClearTmdbApiKeyAsync">
+					@L["Common_Clear"]
+				</MudButton>
+			</MudStack>
+			<MudNumericField T="int"
+							 Value="@_imageCacheMaxSizeMb"
+							 ValueChanged="@OnImageCacheMaxSizeChanged"
+							 Label="@L["Preferences_ImageCacheLimitMb"]"
+							 Variant="@Variant.Outlined"
+							 Min="50"
+							 Max="10240"
+							 Step="50"
+							 HelperText="@L["Preferences_ImageCacheLimitHelper"]" />
+		</MudStack>
+	</MudPaper>
+
+	<MudPaper Outlined="true" Elevation="0" Class="pa-4">
+		<MudStack Spacing="2">
+			<MudText Typo="Typo.h6">@L["Preferences_Epg"]</MudText>
+			<MudText Typo="Typo.body2">
+				@L["Preferences_EpgDescription"]
+			</MudText>
+			<MudSelect T="int"
+					   Label="@L["Preferences_IptvService"]"
+					   Value="@_selectedServiceId"
+					   ValueChanged="@OnServiceChanged"
+					   Variant="@Variant.Outlined"
+					   Dense="true"
+					   Disabled="@(!_services.Any())">
+				@foreach (var service in _services)
+				{
+					<MudSelectItem T="int" Value="@service.Id">@service.FriendlyName</MudSelectItem>
+				}
+			</MudSelect>
+			<MudSelect T="int"
+					   Label="@L["Preferences_EpgTimeOffset"]"
+					   Value="@_epgOffsetMinutes"
+					   ValueChanged="@OnEpgOffsetChanged"
+					   Variant="@Variant.Outlined"
+					   Dense="true"
+					   Disabled="@(!_services.Any())"
+					   HelperText="@L["Preferences_EpgTimeOffsetHelper"]">
+				@foreach (var offset in EpgOffsetOptions)
+				{
+					<MudSelectItem T="int" Value="@offset">@FormatOffset(offset)</MudSelectItem>
+				}
+			</MudSelect>
+		</MudStack>
+	</MudPaper>
+
+	<MudPaper Outlined="true" Elevation="0" Class="pa-4">
+		<MudStack Spacing="2">
+			<MudText Typo="Typo.h6">@L["Preferences_LiveChannelData"]</MudText>
+			<MudText Typo="Typo.body2">
+				@L["Preferences_LiveChannelDataDescription"]
+			</MudText>
+			<MudStack Row="true" Spacing="2">
+				<MudButton Variant="@Variant.Outlined"
+						   Color="@Color.Warning"
+						   StartIcon="@Icons.Material.Filled.History"
+						   Class="preferences-action-button"
+						   OnClick="@ResetHistoryAsync">
+					@L["Preferences_ClearHistory"]
+				</MudButton>
+				<MudButton Variant="@Variant.Outlined"
+						   Color="@Color.Error"
+						   StartIcon="@Icons.Material.Filled.Favorite"
+						   Class="preferences-action-button"
+						   OnClick="@ResetFavoritesAsync">
+					@L["Preferences_ClearFavorites"]
+				</MudButton>
+			</MudStack>
+		</MudStack>
+	</MudPaper>
+
+	<MudPaper Outlined="true" Elevation="0" Class="pa-4">
+		<MudStack Spacing="2">
+			<MudText Typo="Typo.h6">@L["Preferences_MovieWatchData"]</MudText>
+			<MudText Typo="Typo.body2">
+				@L["Preferences_MovieWatchDataDescription"]
+			</MudText>
+			<MudStack Row="true" Spacing="2">
+				<MudButton Variant="@Variant.Outlined"
+						   Color="@Color.Warning"
+						   StartIcon="@Icons.Material.Filled.PlaylistRemove"
+						   Class="preferences-action-button"
+						   Disabled="@(!_services.Any())"
+						   OnClick="@ClearContinueWatchingAsync">
+					@L["Preferences_ClearContinueWatching"]
+				</MudButton>
+				<MudButton Variant="@Variant.Outlined"
+						   Color="@Color.Error"
+						   StartIcon="@Icons.Material.Filled.Favorite"
+						   Class="preferences-action-button"
+						   Disabled="@(!_services.Any())"
+						   OnClick="@ClearMovieFavoritesAsync">
+					@L["Preferences_ClearFavorites"]
+				</MudButton>
+			</MudStack>
+		</MudStack>
+	</MudPaper>
+
+	<MudPaper Outlined="true" Elevation="0" Class="pa-4">
+		<MudStack Spacing="2">
+			<MudText Typo="Typo.h6">@L["Preferences_TvSeriesWatchData"]</MudText>
+			<MudText Typo="Typo.body2">
+				@L["Preferences_TvSeriesWatchDataDescription"]
+			</MudText>
+			<MudStack Row="true" Spacing="2">
+				<MudButton Variant="@Variant.Outlined"
+						   Color="@Color.Warning"
+						   StartIcon="@Icons.Material.Filled.PlaylistRemove"
+						   Class="preferences-action-button"
+						   Disabled="@(!_services.Any())"
+						   OnClick="@ClearSeriesContinueWatchingAsync">
+					@L["Preferences_ClearContinueWatching"]
+				</MudButton>
+				<MudButton Variant="@Variant.Outlined"
+						   Color="@Color.Error"
+						   StartIcon="@Icons.Material.Filled.Favorite"
+						   Class="preferences-action-button"
+						   Disabled="@(!_services.Any())"
+						   OnClick="@ClearSeriesFavoritesAsync">
+					@L["Preferences_ClearFavorites"]
+				</MudButton>
+			</MudStack>
+		</MudStack>
+	</MudPaper>
+</MudStack>
+
+@code {
+	private static readonly IReadOnlyList<int> EpgOffsetOptions =
+		Enumerable.Range(-24, 53).Select(value => value * 30).ToList();
+
+	private readonly List<IptvServiceAccount> _services = [];
+	private int _selectedServiceId;
+	private int _epgOffsetMinutes = -60;
+	private AppAppearanceMode _appearanceMode = AppAppearanceMode.System;
+	private string _tmdbApiKey = string.Empty;
+	private int _imageCacheMaxSizeMb = AppUserPreferences.DefaultImageCacheMaxSizeMb;
+	private string _appearanceHelperText =>
+		_appearanceMode == AppAppearanceMode.System
+			? L["Preferences_UsingWindowsMode", ThemeService.IsDarkMode ? L["Preferences_DarkLower"] : L["Preferences_LightLower"]]
+			: L["Preferences_AppAppearanceOverride"];
+
+	protected override async Task OnInitializedAsync()
+	{
+		ThemeService.OnThemeChanged += OnThemeChanged;
+		_appearanceMode = AppState.Preferences?.AppearanceMode ?? AppAppearanceMode.System;
+		_tmdbApiKey = AppState.Preferences?.TmdbApiKey ?? string.Empty;
+		_imageCacheMaxSizeMb = AppState.Preferences?.ImageCacheMaxSizeMb
+			?? AppUserPreferences.DefaultImageCacheMaxSizeMb;
+		_services.AddRange(await IptvServiceAccountManager.GetAccountsAsync());
+		var selectedService = _services.FirstOrDefault(service => service.Id == AppState.CurrentService?.Id)
+			?? _services.FirstOrDefault();
+		if (selectedService is not null)
+		{
+			_selectedServiceId = selectedService.Id;
+			_epgOffsetMinutes = selectedService.EpgOffsetMinutes;
+		}
+	}
+
+	private async Task OnAppearanceModeChanged(AppAppearanceMode appearanceMode)
+	{
+		_appearanceMode = appearanceMode;
+		ThemeService.SetAppearanceMode(appearanceMode);
+
+		if (AppState.Preferences is not null)
+		{
+			AppState.Preferences.AppearanceMode = appearanceMode;
+			AppState.Preferences.DarkTheme = ThemeService.IsDarkMode;
+			await AppState.SavePreferencesAsync();
+		}
+
+		SnackbarService.Add(L["Preferences_AppearanceSet", FormatAppearanceMode(appearanceMode)], Severity.Success);
+	}
+
+	private async Task OnTmdbApiKeyChanged(string apiKey)
+	{
+		_tmdbApiKey = apiKey.Trim();
+		if (AppState.Preferences is null)
+		{
+			SnackbarService.Add(L["Preferences_UserPreferencesUnavailable"], Severity.Error);
+			return;
+		}
+
+		AppState.Preferences.TmdbApiKey = string.IsNullOrWhiteSpace(_tmdbApiKey)
+			? null
+			: _tmdbApiKey;
+		await AppState.SavePreferencesAsync();
+		SnackbarService.Add(L["Preferences_TmdbApiKeySaved"], Severity.Success);
+	}
+
+	private Task ClearTmdbApiKeyAsync() =>
+		OnTmdbApiKeyChanged(string.Empty);
+
+	private async Task OnImageCacheMaxSizeChanged(int maxSizeMb)
+	{
+		_imageCacheMaxSizeMb = Math.Clamp(maxSizeMb, 50, 10240);
+		if (AppState.Preferences is null)
+		{
+			SnackbarService.Add(L["Preferences_UserPreferencesUnavailable"], Severity.Error);
+			return;
+		}
+
+		AppState.Preferences.ImageCacheMaxSizeMb = _imageCacheMaxSizeMb;
+		await AppState.SavePreferencesAsync();
+		SnackbarService.Add(L["Preferences_ImageCacheLimitSet", _imageCacheMaxSizeMb], Severity.Success);
+	}
+
+	public void Dispose()
+	{
+		ThemeService.OnThemeChanged -= OnThemeChanged;
+	}
+
+	private void OnThemeChanged()
+	{
+		InvokeAsync(StateHasChanged);
+	}
+
+	private Task OnServiceChanged(int serviceId)
+	{
+		_selectedServiceId = serviceId;
+		_epgOffsetMinutes = _services.First(service => service.Id == serviceId).EpgOffsetMinutes;
+		return InvokeAsync(StateHasChanged);
+	}
+
+	private async Task OnEpgOffsetChanged(int offsetMinutes)
+	{
+		_epgOffsetMinutes = offsetMinutes;
+		var selectedService = _services.FirstOrDefault(service => service.Id == _selectedServiceId);
+		if (selectedService is null)
+		{
+			SnackbarService.Add(L["Preferences_SelectIptvServiceFirst"], Severity.Error);
+			return;
+		}
+
+		selectedService.EpgOffsetMinutes = offsetMinutes;
+		await IptvServiceAccountManager.SaveAsync(selectedService);
+		if (AppState.CurrentService?.Id == selectedService.Id)
+		{
+			AppState.CurrentService.EpgOffsetMinutes = offsetMinutes;
+			AppState.NotifyCurrentServiceSettingsChanged();
+		}
+
+		SnackbarService.Add(L["Preferences_EpgOffsetSet", FormatOffset(offsetMinutes)], Severity.Success);
+	}
+
+	private async Task ResetHistoryAsync()
+	{
+		var confirmed = await ConfirmAsync(
+			L["Preferences_ClearHistory"],
+			L["Preferences_ClearHistoryConfirmation"]);
+		if (!confirmed)
+		{
+			return;
+		}
+
+		var streams = await LiveStreamsRepo.GetAllAsync();
+		foreach (var stream in streams.Where(stream => stream.LastPlayedAt.HasValue))
+		{
+			stream.LastPlayedAt = null;
+			await LiveStreamsRepo.ReplaceAsync(stream);
+		}
+
+		await SetDefaultCategoryCountAsync(StreamCategory.DefaultCategory.History, 0);
+		SnackbarService.Add(L["Preferences_LiveChannelHistoryCleared"], Severity.Success);
+	}
+
+	private async Task ResetFavoritesAsync()
+	{
+		var confirmed = await ConfirmAsync(
+			L["Preferences_ClearFavorites"],
+			L["Preferences_ClearLiveFavoritesConfirmation"]);
+		if (!confirmed)
+		{
+			return;
+		}
+
+		var streams = await LiveStreamsRepo.GetAllAsync();
+		foreach (var stream in streams.Where(stream => stream.IsFavorite))
+		{
+			stream.IsFavorite = false;
+			await LiveStreamsRepo.ReplaceAsync(stream);
+		}
+
+		if (AppState.LiveStreamSelection.Stream is not null)
+		{
+			AppState.LiveStreamSelection.Stream.IsFavorite = false;
+		}
+
+		await SetDefaultCategoryCountAsync(StreamCategory.DefaultCategory.Favorites, 0);
+		SnackbarService.Add(L["Preferences_LiveChannelFavoritesCleared"], Severity.Success);
+	}
+
+	private async Task ClearContinueWatchingAsync()
+	{
+		var selectedService = _services.FirstOrDefault(service => service.Id == _selectedServiceId);
+		if (selectedService is null)
+		{
+			SnackbarService.Add(L["Preferences_SelectIptvServiceFirst"], Severity.Error);
+			return;
+		}
+
+		var confirmed = await ConfirmAsync(
+			L["Preferences_ClearContinueWatching"],
+			L["Preferences_ClearMovieContinueWatchingConfirmation", selectedService.FriendlyName],
+			yesText: L["Common_Clear"]);
+		if (!confirmed)
+		{
+			return;
+		}
+
+		var clearedCount = await MovieProgressService.ClearContinueWatchingAsync(selectedService.Id);
+		if (AppState.VodStreamSelection.Stream is not null
+			&& AppState.VodStreamSelection.Stream.IptvServiceAccountId == selectedService.Id)
+		{
+			AppState.VodStreamSelection.Stream.ResumePositionSeconds = 0;
+		}
+
+		SnackbarService.Add(L["Preferences_ClearedMoviesContinueWatching", clearedCount], Severity.Success);
+	}
+
+	private async Task ClearMovieFavoritesAsync()
+	{
+		var selectedService = _services.FirstOrDefault(service => service.Id == _selectedServiceId);
+		if (selectedService is null)
+		{
+			SnackbarService.Add(L["Preferences_SelectIptvServiceFirst"], Severity.Error);
+			return;
+		}
+
+		var confirmed = await ConfirmAsync(
+			L["Preferences_ClearMovieFavorites"],
+			L["Preferences_ClearMovieFavoritesConfirmation", selectedService.FriendlyName],
+			yesText: L["Common_Clear"]);
+		if (!confirmed)
+		{
+			return;
+		}
+
+		var movies = await VodStreamsRepo.GetAllAsync();
+		var clearedCount = 0;
+		foreach (var movie in movies.Where(movie => movie.IptvServiceAccountId == selectedService.Id && movie.IsFavorite))
+		{
+			movie.IsFavorite = false;
+			await VodStreamsRepo.ReplaceAsync(movie);
+			clearedCount++;
+		}
+
+		if (AppState.VodStreamSelection.Stream is not null
+			&& AppState.VodStreamSelection.Stream.IptvServiceAccountId == selectedService.Id)
+		{
+			AppState.VodStreamSelection.Stream.IsFavorite = false;
+		}
+
+		await SetVodDefaultCategoryCountAsync(VodCategory.DefaultVodCategory.Favorites, 0, selectedService.Id);
+		SnackbarService.Add(L["Preferences_ClearedMovieFavorites", clearedCount], Severity.Success);
+	}
+
+	private async Task ClearSeriesContinueWatchingAsync()
+	{
+		var selectedService = _services.FirstOrDefault(service => service.Id == _selectedServiceId);
+		if (selectedService is null)
+		{
+			SnackbarService.Add(L["Preferences_SelectIptvServiceFirst"], Severity.Error);
+			return;
+		}
+
+		var confirmed = await ConfirmAsync(
+			L["Preferences_ClearTvSeriesContinueWatching"],
+			L["Preferences_ClearTvSeriesContinueWatchingConfirmation", selectedService.FriendlyName],
+			yesText: L["Common_Clear"]);
+		if (!confirmed)
+		{
+			return;
+		}
+
+		var clearedCount = await SeriesProgressService.ClearContinueWatchingAsync(selectedService.Id);
+		if (AppState.SeriesItemSelection.Series is not null
+			&& AppState.SeriesItemSelection.Series.IptvServiceAccountId == selectedService.Id)
+		{
+			AppState.SeriesItemSelection.Series.IsViewed = false;
+		}
+
+		SnackbarService.Add(L["Preferences_ClearedTvSeriesContinueWatching", clearedCount], Severity.Success);
+	}
+
+	private async Task ClearSeriesFavoritesAsync()
+	{
+		var selectedService = _services.FirstOrDefault(service => service.Id == _selectedServiceId);
+		if (selectedService is null)
+		{
+			SnackbarService.Add(L["Preferences_SelectIptvServiceFirst"], Severity.Error);
+			return;
+		}
+
+		var confirmed = await ConfirmAsync(
+			L["Preferences_ClearTvSeriesFavorites"],
+			L["Preferences_ClearTvSeriesFavoritesConfirmation", selectedService.FriendlyName],
+			yesText: L["Common_Clear"]);
+		if (!confirmed)
+		{
+			return;
+		}
+
+		var seriesItems = await SeriesItemsRepo.GetAllAsync();
+		var clearedCount = 0;
+		foreach (var series in seriesItems.Where(series => series.IptvServiceAccountId == selectedService.Id && series.IsFavorite))
+		{
+			series.IsFavorite = false;
+			await SeriesItemsRepo.ReplaceAsync(series);
+			clearedCount++;
+		}
+
+		if (AppState.SeriesItemSelection.Series is not null
+			&& AppState.SeriesItemSelection.Series.IptvServiceAccountId == selectedService.Id)
+		{
+			AppState.SeriesItemSelection.Series.IsFavorite = false;
+		}
+
+		await SetSeriesDefaultCategoryCountAsync(SeriesCategory.DefaultSeriesCategory.Favorites, 0, selectedService.Id);
+		SnackbarService.Add(L["Preferences_ClearedTvSeriesFavorites", clearedCount], Severity.Success);
+	}
+
+	private async Task<bool> ConfirmAsync(string title, string message, string? yesText = null)
+	{
+		var confirmed = await DialogService.ShowMessageBoxAsync(
+			new MessageBoxOptions
+			{
+				Title = title,
+				Message = message,
+				YesText = yesText ?? L["Common_Reset"],
+				NoText = L["Common_Cancel"]
+			},
+			new DialogOptions
+			{
+				BackdropClick = false,
+				CloseButton = true,
+				CloseOnEscapeKey = true,
+				FullWidth = true,
+				MaxWidth = MaxWidth.Small
+			});
+
+		return confirmed == true;
+	}
+
+	private async Task SetDefaultCategoryCountAsync(
+		StreamCategory.DefaultCategory categoryType,
+		int streamCount)
+	{
+		var categoryId = categoryType.ToString();
+		var categories = await LiveCategoriesRepo.GetAllAsync();
+		var category = categories.FirstOrDefault(entry => entry.CategoryId == categoryId);
+		if (category is null)
+		{
+			category = new LiveCategory
+			{
+				CategoryId = categoryId,
+				CategoryName = categoryId,
+				StreamCount = streamCount
+			};
+			await LiveCategoriesRepo.AddAsync(category);
+			return;
+		}
+
+		category.StreamCount = streamCount;
+		await LiveCategoriesRepo.ReplaceAsync(category);
+	}
+
+	private async Task SetVodDefaultCategoryCountAsync(
+		VodCategory.DefaultVodCategory categoryType,
+		int streamCount,
+		int serviceId)
+	{
+		var categoryId = categoryType.ToString();
+		var categories = await VodCategoriesRepo.GetAllAsync();
+		var category = categories.FirstOrDefault(entry => entry.IptvServiceAccountId == serviceId && entry.CategoryId == categoryId);
+		if (category is null)
+		{
+			category = new VodCategory
+			{
+				IptvServiceAccountId = serviceId,
+				CategoryId = categoryId,
+				CategoryName = categoryId,
+				StreamCount = streamCount
+			};
+			await VodCategoriesRepo.AddAsync(category);
+			return;
+		}
+
+		category.StreamCount = streamCount;
+		await VodCategoriesRepo.ReplaceAsync(category);
+	}
+
+	private async Task SetSeriesDefaultCategoryCountAsync(
+		SeriesCategory.DefaultSeriesCategory categoryType,
+		int streamCount,
+		int serviceId)
+	{
+		var categoryId = categoryType.ToString();
+		var categories = await SeriesCategoriesRepo.GetAllAsync();
+		var category = categories.FirstOrDefault(entry => entry.IptvServiceAccountId == serviceId && entry.CategoryId == categoryId);
+		if (category is null)
+		{
+			category = new SeriesCategory
+			{
+				IptvServiceAccountId = serviceId,
+				CategoryId = categoryId,
+				CategoryName = categoryId,
+				StreamCount = streamCount
+			};
+			await SeriesCategoriesRepo.AddAsync(category);
+			return;
+		}
+
+		category.StreamCount = streamCount;
+		await SeriesCategoriesRepo.ReplaceAsync(category);
+	}
+
+	private string FormatOffset(int offsetMinutes)
+	{
+		if (offsetMinutes == 0)
+		{
+			return L["Preferences_NoOffset"];
+		}
+
+		var sign = offsetMinutes > 0 ? "+" : "-";
+		var absolute = Math.Abs(offsetMinutes);
+		return $"{sign}{absolute / 60:00}:{absolute % 60:00}";
+	}
+
+	private string FormatAppearanceMode(AppAppearanceMode appearanceMode) =>
+		appearanceMode switch
+		{
+			AppAppearanceMode.System => L["Preferences_FollowWindows"],
+			AppAppearanceMode.Light => L["Theme_Light"],
+			AppAppearanceMode.Dark => L["Theme_Dark"],
+			_ => appearanceMode.ToString()
+		};
+}

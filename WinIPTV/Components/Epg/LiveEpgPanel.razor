@@ -1,0 +1,524 @@
+@using System.Globalization
+@using System.Text
+@using Microsoft.Extensions.Logging
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@implements IAsyncDisposable
+
+@inject IXtreamService XtreamService
+@inject IEpgCacheService EpgCacheService
+@inject AppState AppState
+@inject ILogger<LiveEpgPanel> Logger
+@inject IStringLocalizer<AppStrings> L
+
+<MudPaper Outlined="true" Elevation="0" Class="live-epg-panel">
+	<div class="live-epg-header">
+		<MudText Typo="Typo.subtitle2">@L["Epg_ScheduledPrograms"]</MudText>
+		@if (_isLoading && _entries.Count > 0)
+		{
+			<MudProgressCircular Size="@Size.Small" Indeterminate="true" Color="@Color.Default" />
+		}
+	</div>
+
+	<div class="live-epg-content">
+		@if (Stream is null)
+		{
+			<div class="live-epg-message">
+				<MudText Typo="Typo.body2" Color="@Color.Default">@L["Epg_SelectChannel"]</MudText>
+			</div>
+		}
+		else if (_isLoading && _entries.Count == 0)
+		{
+			<div class="live-epg-message">
+				<MudProgressCircular Size="@Size.Large" Indeterminate="true" Color="@Color.Default" />
+			</div>
+		}
+		else if (!string.IsNullOrWhiteSpace(_errorMessage) && _entries.Count == 0)
+		{
+			<div class="live-epg-message">
+				<MudText Typo="Typo.body2" Color="@Color.Error">@_errorMessage</MudText>
+			</div>
+		}
+		else
+		{
+			@if (!string.IsNullOrWhiteSpace(_errorMessage))
+			{
+				<MudText Typo="Typo.caption" Color="@Color.Error" Class="live-epg-error">@_errorMessage</MudText>
+			}
+
+			@if (_entries.Count == 0)
+			{
+				<div class="live-epg-message">
+					<MudText Typo="Typo.body2" Color="@Color.Default">@L["Epg_NoEntries"]</MudText>
+				</div>
+			}
+			else
+			{
+				<div class="live-epg-grid" role="grid" aria-label="@L["Epg_ShortEntriesAria"]">
+					@foreach (var entry in _entries)
+					{
+						<div class="@GetEntryCssClass(entry)" role="row">
+							<MudText Typo="Typo.subtitle2" Class="live-epg-title">
+								@entry.TimeRange @entry.Title
+							</MudText>
+							<MudText Typo="Typo.body2" Class="live-epg-description">
+								@entry.Description
+							</MudText>
+						</div>
+					}
+				</div>
+			}
+		}
+	</div>
+</MudPaper>
+
+@code {
+	[Parameter] public LiveStream? Stream { get; set; }
+	[Parameter] public int AutoRefreshSeconds { get; set; } = 60;
+	[Parameter] public EventCallback<string?> ActiveEntryTitleChanged { get; set; }
+
+	private readonly List<EpgEntryViewModel> _entries = [];
+	private CancellationTokenSource? _refreshCts;
+	private Task? _refreshTask;
+	private string? _streamKey;
+	private string? _errorMessage;
+	private bool _isLoading;
+	private bool _isDisposed;
+	private int _loadRequestId;
+	private DateTime _now = DateTime.Now;
+	private string? _activeEntryTitle;
+
+	protected override void OnInitialized()
+	{
+		EpgCacheService.EpgCacheUpdated += OnEpgCacheUpdated;
+		AppState.CurrentServiceSettingsChanged += OnCurrentServiceSettingsChanged;
+		_refreshCts = new CancellationTokenSource();
+		_refreshTask = RunRefreshLoopAsync(_refreshCts.Token);
+	}
+
+	protected override async Task OnParametersSetAsync()
+	{
+		var nextStreamKey = GetStreamKey(Stream);
+		if (string.Equals(_streamKey, nextStreamKey, StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		_streamKey = nextStreamKey;
+		_errorMessage = null;
+		_entries.Clear();
+		_now = DateTime.Now;
+		await SetActiveEntryTitleAsync(null);
+
+		if (Stream is null)
+		{
+			_isLoading = false;
+			return;
+		}
+
+		StartLoad(Stream);
+	}
+
+	private void StartLoad(LiveStream liveStream)
+	{
+		var requestId = ++_loadRequestId;
+		_ = LoadEpgAsync(liveStream, requestId);
+	}
+
+	private async Task LoadEpgAsync(LiveStream liveStream, int requestId)
+	{
+		if (_isDisposed)
+		{
+			return;
+		}
+
+		_isLoading = true;
+		_errorMessage = null;
+		await InvokeAsync(StateHasChanged);
+
+		try
+		{
+			var cachedEntries = await GetCachedEntriesAsync(liveStream);
+			if (!IsCurrentRequest(liveStream, requestId))
+			{
+				return;
+			}
+
+			if (cachedEntries.Count > 0)
+			{
+				_now = DateTime.Now;
+				_entries.Clear();
+				_entries.AddRange(cachedEntries);
+				_errorMessage = null;
+				await UpdateActiveEntryTitleAsync();
+				await InvokeAsync(StateHasChanged);
+			}
+
+			if (AppState.CurrentService?.ServiceType != IptvServiceType.Xtream)
+			{
+				if (_entries.Count == 0)
+				{
+					await SetActiveEntryTitleAsync(null);
+				}
+
+				return;
+			}
+
+			var result = await XtreamService.GetShortEpgAsync(liveStream);
+			if (!IsCurrentRequest(liveStream, requestId))
+			{
+				return;
+			}
+
+			_now = DateTime.Now;
+
+			if (result.Success)
+			{
+				var cacheResult = await EpgCacheService.CacheShortEpgAsync(
+					liveStream,
+					result.Value?.Listings);
+				if (!cacheResult.Success)
+				{
+					Logger.LogWarning(
+						cacheResult.Exception,
+						"Short EPG cache update failed for stream {StreamId}: {Message}",
+						liveStream.sid,
+						cacheResult.ResultMessage);
+				}
+
+				_entries.Clear();
+				_entries.AddRange(BuildEntries(result.Value?.Listings));
+				_errorMessage = null;
+				await UpdateActiveEntryTitleAsync();
+			}
+			else
+			{
+				_errorMessage = L["Epg_LoadFailed"];
+				await SetActiveEntryTitleAsync(null);
+			}
+		}
+		catch (Exception ex)
+		{
+			if (!IsCurrentRequest(liveStream, requestId))
+			{
+				return;
+			}
+
+			Logger.LogWarning(ex, "Short EPG request failed for stream {StreamId}", liveStream.sid);
+			_errorMessage = L["Epg_LoadFailed"];
+			await SetActiveEntryTitleAsync(null);
+		}
+		finally
+		{
+			if (IsCurrentRequest(liveStream, requestId))
+			{
+				_isLoading = false;
+				await InvokeAsync(StateHasChanged);
+			}
+		}
+	}
+
+	private void OnEpgCacheUpdated()
+	{
+		if (_isDisposed || Stream is null || _isLoading)
+		{
+			return;
+		}
+
+		_ = InvokeAsync(() => StartLoad(Stream));
+	}
+
+	private async Task RunRefreshLoopAsync(CancellationToken cancellationToken)
+	{
+		try
+		{
+			using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(10, AutoRefreshSeconds)));
+			while (await timer.WaitForNextTickAsync(cancellationToken))
+			{
+				await InvokeAsync(() =>
+				{
+					_now = DateTime.Now;
+					_ = UpdateActiveEntryTitleAsync();
+					if (Stream is not null && !_isLoading)
+					{
+						StartLoad(Stream);
+					}
+					else
+					{
+						StateHasChanged();
+					}
+				});
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			// Expected when the component is disposed.
+		}
+	}
+
+	private IEnumerable<EpgEntryViewModel> BuildEntries(IEnumerable<ShortEpg>? listings)
+	{
+		return listings?
+			.Select(ToEntryViewModel)
+			.Where(entry => entry.StartTime.HasValue && entry.EndTime.HasValue)
+			.OrderBy(entry => entry.StartTime)
+			.ToList()
+			?? [];
+	}
+
+	private async Task<List<EpgEntryViewModel>> GetCachedEntriesAsync(LiveStream liveStream)
+	{
+		try
+		{
+			var nowUtc = DateTime.UtcNow;
+			var programs = await EpgCacheService.GetProgramsAsync(
+				liveStream,
+				nowUtc.AddHours(-6),
+				nowUtc.AddDays(2));
+
+			if (programs.Count == 0
+				&& AppState.CurrentService?.ServiceType == IptvServiceType.M3uPlaylist)
+			{
+				programs = await EpgCacheService.GetProgramsAsync(
+					liveStream,
+					nowUtc.AddDays(-7),
+					nowUtc.AddDays(7));
+			}
+
+			return programs
+				.Select(ToEntryViewModel)
+				.OrderBy(entry => entry.StartTime)
+				.ToList();
+		}
+		catch (Exception ex)
+		{
+			Logger.LogWarning(ex, "Cached EPG lookup failed for stream {StreamId}", liveStream.sid);
+			return [];
+		}
+	}
+
+	private EpgEntryViewModel ToEntryViewModel(ShortEpg entry)
+	{
+		var start = ParseProviderTime(entry.StartTimestampRaw, entry.StartRaw);
+		var end = ParseProviderTime(entry.StopTimestampRaw, entry.EndRaw);
+		var title = DecodeProviderText(entry.Title, L["Epg_UntitledProgram"]);
+		var description = DecodeProviderText(entry.Description, L["Epg_NoDescription"]);
+
+		if (start.HasValue)
+		{
+			start = ApplyEpgOffset(start.Value);
+		}
+
+		if (end.HasValue)
+		{
+			end = ApplyEpgOffset(end.Value);
+		}
+
+		return new EpgEntryViewModel(
+			start,
+			end,
+			FormatTimeRange(start, end),
+			title,
+			description);
+	}
+
+	private EpgEntryViewModel ToEntryViewModel(EpgProgram program)
+	{
+		var start = ToLocalTime(program.StartUtc);
+		var end = ToLocalTime(program.EndUtc);
+		var description = string.IsNullOrWhiteSpace(program.Description)
+			? L["Epg_NoDescription"].Value
+			: program.Description.Trim();
+
+		start = ApplyEpgOffset(start);
+		end = ApplyEpgOffset(end);
+
+		return new EpgEntryViewModel(
+			start,
+			end,
+			FormatTimeRange(start, end),
+			string.IsNullOrWhiteSpace(program.Title) ? L["Epg_UntitledProgram"].Value : program.Title.Trim(),
+			description);
+	}
+
+	private string GetEntryCssClass(EpgEntryViewModel entry)
+	{
+		var currentClass = IsCurrent(entry) ? " is-current" : string.Empty;
+		return $"live-epg-entry{currentClass}";
+	}
+
+	private async Task UpdateActiveEntryTitleAsync()
+	{
+		var activeEntry = _entries.FirstOrDefault(IsCurrent);
+		await SetActiveEntryTitleAsync(activeEntry is null ? null : $"{activeEntry.TimeRange} {activeEntry.Title}");
+	}
+
+	private async Task SetActiveEntryTitleAsync(string? title)
+	{
+		if (string.Equals(_activeEntryTitle, title, StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		_activeEntryTitle = title;
+		await ActiveEntryTitleChanged.InvokeAsync(title);
+	}
+
+	private bool IsCurrent(EpgEntryViewModel entry)
+	{
+		return entry.StartTime.HasValue
+			&& entry.EndTime.HasValue
+			&& _now >= entry.StartTime.Value
+			&& _now < entry.EndTime.Value;
+	}
+
+	private string FormatTimeRange(DateTime? start, DateTime? end)
+	{
+		if (start.HasValue && end.HasValue)
+		{
+			return $"{start.Value:HH:mm} - {end.Value:HH:mm}";
+		}
+
+		return L["Epg_TimeUnavailable"];
+	}
+
+	private static DateTime? ParseProviderTime(params string?[] rawValues)
+	{
+		foreach (var rawValue in rawValues)
+		{
+			if (string.IsNullOrWhiteSpace(rawValue))
+			{
+				continue;
+			}
+
+			var value = rawValue.Trim();
+			if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unixValue))
+			{
+				var local = value.Length > 10
+					? DateTimeOffset.FromUnixTimeMilliseconds(unixValue).LocalDateTime
+					: DateTimeOffset.FromUnixTimeSeconds(unixValue).LocalDateTime;
+
+				return local;
+			}
+
+			if (DateTimeOffset.TryParse(
+				value,
+				CultureInfo.InvariantCulture,
+				DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+				out var dateTimeOffset))
+			{
+				return dateTimeOffset.LocalDateTime;
+			}
+		}
+
+		return null;
+	}
+
+	private static DateTime ToLocalTime(DateTime utc)
+	{
+		return DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
+	}
+
+	private DateTime ApplyEpgOffset(DateTime value)
+	{
+		var offsetMinutes = AppState.CurrentService?.EpgOffsetMinutes ?? 0;
+		return offsetMinutes == 0 ? value : value.AddMinutes(offsetMinutes);
+	}
+
+	private void OnCurrentServiceSettingsChanged()
+	{
+		if (Stream is not null)
+		{
+			StartLoad(Stream);
+		}
+	}
+
+	private static string DecodeProviderText(string? value, string fallback)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return fallback;
+		}
+
+		var trimmed = value.Trim();
+		var decoded = TryDecodeBase64(trimmed);
+		return string.IsNullOrWhiteSpace(decoded) ? trimmed : decoded;
+	}
+
+	private static string? TryDecodeBase64(string value)
+	{
+		if (value.Length < 4 || value.Length % 4 != 0)
+		{
+			return null;
+		}
+
+		try
+		{
+			var bytes = Convert.FromBase64String(value);
+			var decoded = Encoding.UTF8.GetString(bytes).Trim();
+			return decoded.Any(char.IsLetterOrDigit) && !decoded.Any(IsInvalidDecodedChar)
+				? decoded
+				: null;
+		}
+		catch (FormatException)
+		{
+			return null;
+		}
+		catch (DecoderFallbackException)
+		{
+			return null;
+		}
+	}
+
+	private static bool IsInvalidDecodedChar(char value)
+	{
+		return char.IsControl(value) && value is not '\r' and not '\n' and not '\t';
+	}
+
+	private bool IsCurrentRequest(LiveStream liveStream, int requestId)
+	{
+		return !_isDisposed
+			&& requestId == _loadRequestId
+			&& string.Equals(_streamKey, GetStreamKey(liveStream), StringComparison.Ordinal);
+	}
+
+	private static string? GetStreamKey(LiveStream? liveStream)
+	{
+		return liveStream is null ? null : liveStream.sid;
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		if (_isDisposed)
+		{
+			return;
+		}
+
+		await SetActiveEntryTitleAsync(null);
+		EpgCacheService.EpgCacheUpdated -= OnEpgCacheUpdated;
+		AppState.CurrentServiceSettingsChanged -= OnCurrentServiceSettingsChanged;
+
+		_isDisposed = true;
+		_refreshCts?.Cancel();
+
+		if (_refreshTask is not null)
+		{
+			try
+			{
+				await _refreshTask;
+			}
+			catch (OperationCanceledException)
+			{
+			}
+		}
+
+		_refreshCts?.Dispose();
+	}
+
+	private sealed record EpgEntryViewModel(
+		DateTime? StartTime,
+		DateTime? EndTime,
+		string TimeRange,
+		string Title,
+		string Description);
+}

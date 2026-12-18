@@ -1,0 +1,49 @@
+{
+  "Logging": {
+    "Enable": true,
+    "MinimumLevel": "Information"
+  },
+  "AppSettings": {
+    "XtreamAPI": {
+      "DefaultProfile": "Profile01",
+      "IdleTimeoutSeconds": 60,
+      "Profiles": {
+        "Profile01": {
+          "LiveUrlExtension": "ts",
+          "UrlFormat": {
+            "AuthenticateAsync": "{serverurl}/player_api.php?username={username}&password={password}",
+            "GetLiveCategoriesAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_live_categories",
+            "GetVodCategoriesAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_vod_categories",
+            "GetSeriesCategoriesAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_series_categories",
+            "GetLiveStreamsAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_live_streams",
+            "GetVodStreamsAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_vod_streams",
+            "GetVodInfoAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_vod_info&vod_id={sid}",
+            "GetSeriesItemsAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_series",
+            "GetSeriesInfoAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_series_info&series_id={seriesid}",
+            "GetLiveStreamUrlAsync": "{serverurl}/live/{username}/{password}/{sid}.{stype}",
+            "GetVodStreamUrlAsync": "{serverurl}/movie/{username}/{password}/{sid}.{stype}",
+            "GetEpisodeStreamUrlAsync": "{serverurl}/series/{username}/{password}/{sid}.{stype}",
+            "GetShortEpgAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_short_epg&stream_id={sid}",
+            "GetFullEpgAsync": "{serverurl}/player_api.php?username={username}&password={password}&action=get_simple_date_table&stream_id={sid}",
+            "GetXmlTvAsync": "{serverurl}/xmltv.php?username={username}&password={password}"
+          }
+        }
+      }
+    },
+    "Metadata": {
+      "Tmdb": {
+        "ApiBaseUrl": "https://api.themoviedb.org/3",
+        "ImageBaseUrl": "https://image.tmdb.org/t/p",
+        "ProfileImageSize": "w185",
+        "BackdropImageSize": "w1280",
+        "LogoImageSize": "w500"
+      }
+    },
+    "Video": {
+      "PlaybackRetry": {
+        "MaxRetries": 4,
+        "RetryDelaySeconds": 2
+      }
+    }
+  }
+}

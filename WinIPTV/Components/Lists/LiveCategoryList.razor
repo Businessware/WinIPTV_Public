@@ -1,0 +1,106 @@
+@using WinIPTV.Components.Grids
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@using WinIPTV.Components.State
+@inject AppState AppState
+@inject ICrudRepository<LiveCategory> LiveCategoriesRepo
+
+<EntityVirtualList @ref="_categoryList"
+				   TEntity="LiveCategory"
+				   ListElementId="categoryList"
+				   ContainerClass="category-list"
+				   ListContainerClass="scrollable-list"
+				   ListClass="extra-dense"
+				   ItemClass="extra-dense"
+				   ItemHeight="65"
+				   EnableScrollTracking="true"
+				   EnableScrollRestore="false"
+				   SelectionMode="@MudBlazor.SelectionMode.SingleSelection"
+				   SelectedValue="@AppState.LiveCategorySelection.Category"
+				   SelectedValueChanged="@OnSelectedCategoryChanged"
+				   OnItemSelected="@OnSelectedCategory"
+				   OnSearchUpdated="@OnSearchUpdatedInternal"
+				   SearchText="@AppState.LiveCategorySelection.CategoryFilter"
+				   QueryProvider="@GetListItemQuery">
+
+	<ItemTemplate Context="item">
+		<CategoryListItem Title="@item.CategoryName"
+						  StreamCount="@item.StreamCount"
+						  CategoryId="@item.CategoryId"
+						  Selected="@(item.CategoryId == AppState.LiveCategorySelection.Category?.CategoryId)"
+						  SelectedBackColor="Color.Primary"
+						  SelectedColor="Color.Surface"
+						  HoverBackColor="Color.Secondary"
+						  HoverColor="Color.Surface" />
+	</ItemTemplate>
+
+</EntityVirtualList>
+
+
+@code
+{
+	private EntityVirtualList<LiveCategory>? _categoryList;
+
+	[Parameter] public EventCallback<LiveCategory?> OnItemSelected { get; set; }
+	[Parameter] public EventCallback<string?> OnSearchUpdated { get; set; }
+
+	protected override void OnInitialized()
+	{
+		if (AppState.LiveCategorySelection.Category == null)
+		{
+			AppState.LiveCategorySelection.Category = LiveCategory.All;
+		}
+	}
+
+	private IQueryable<LiveCategory> GetListItemQuery()
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		IQueryable<LiveCategory> query = LiveCategoriesRepo.StreamAllAsync()
+			.Where(c => c.IptvServiceAccountId == serviceId)
+			.OrderBy(c =>
+				c.CategoryId == nameof(StreamCategory.DefaultCategory.All) ? 0 :
+				c.CategoryId == nameof(StreamCategory.DefaultCategory.Favorites) ? 1 :
+				c.CategoryId == nameof(StreamCategory.DefaultCategory.History) ? 2 :
+				3)
+			.ThenBy(c => c.Id)
+			.Select(c => c);
+
+		var filter = AppState.LiveCategorySelection.CategoryFilter;
+		if (!string.IsNullOrWhiteSpace(filter))
+		{
+			var f = filter.ToLower();
+			query = query.Where(c => c.CategoryName.ToLower().Contains(f));
+		}
+
+		return query;
+	}
+
+	public async Task RefreshDataAsync()
+	{
+		if (_categoryList is null)
+		{
+			await InvokeAsync(StateHasChanged);
+			return;
+		}
+
+		await _categoryList.RefreshDataAsync();
+	}
+
+    private async Task OnSearchUpdatedInternal(string? filterText)
+    {
+        AppState.LiveCategorySelection.CategoryFilter = filterText;
+        await OnSearchUpdated.InvokeAsync(filterText);
+    }
+
+    private async Task OnSelectedCategoryChanged(LiveCategory? category)
+    {
+		AppState.LiveCategorySelection.Category = category;
+        await Task.CompletedTask;
+    }
+
+    private async Task OnSelectedCategory(LiveCategory? cat)
+    {
+        // keep for compatibility with existing code paths
+        await OnItemSelected.InvokeAsync(cat);
+    }
+}

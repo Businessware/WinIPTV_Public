@@ -1,0 +1,192 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/movies"
+@using WinIPTV.Components.Grids
+@using WinIPTV.Components.Lists
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inherits StateAwareBasePage
+@inject ICrudRepository<VodCategory> VodCategoriesRepo
+@inject ICrudRepository<VodStream> VodStreamsRepo
+@inject IStringLocalizer<AppStrings> L
+
+<PageTitle>@PageTitle</PageTitle>
+
+<MudPaper Elevation="6" Class="pa-1 pb-2">
+	<MudStack Row="true" Class="list-flex movies-flex" Spacing="1">
+		<VodCategoryList @ref="_categoryList"
+						 OnItemSelected="@OnCategoryItemSelected"
+						 OnSearchUpdated="@OnCategorySearchUpdated" />
+		<div class="main-content movies-main-content">
+			<MovieCardGrid @key="@RefreshKey"
+						   @ref="_movieGrid"
+						   OnItemSelected="@OnMovieItemSelected"
+						   OnSearchUpdated="@OnMovieSearchUpdated"
+						   OnFavoritesChanged="@OnMovieFavoritesChanged" />
+		</div>
+	</MudStack>
+</MudPaper>
+
+@code {
+	private VodCategoryList? _categoryList;
+	private MovieCardGrid? _movieGrid;
+
+	protected override string PageTitle => L["Common_Movies"];
+	protected override string PageUrl => "/movies";
+
+	protected override async Task OnAfterRenderingAsync(bool firstRender)
+	{
+		if (!firstRender)
+		{
+			return;
+		}
+
+		await UpdateDefaultCategoryCountsAsync();
+		await ReloadVodCategoryListAsync();
+	}
+
+	private void OnCategoryItemSelected(VodCategory? vodCategory)
+	{
+		AppState.VodCategorySelection.Category = vodCategory;
+		ReloadMovieGrid();
+	}
+
+	private async Task ReloadVodCategoryListAsync()
+	{
+		if (_categoryList is null)
+		{
+			StateHasChanged();
+			return;
+		}
+
+		await _categoryList.RefreshDataAsync();
+	}
+
+	private void ReloadMovieGrid()
+	{
+		RefreshKey = Guid.NewGuid();
+		StateHasChanged();
+	}
+
+	private async Task OnCategorySearchUpdated(string? searchFilter)
+	{
+		AppState.VodCategorySelection.CategoryFilter = searchFilter;
+		await ReloadVodCategoryListAsync();
+	}
+
+	private void OnMovieSearchUpdated(string? searchFilter)
+	{
+		AppState.VodStreamSelection.StreamFilter = searchFilter;
+	}
+
+	private Task OnMovieItemSelected(VodStream? vodStream)
+	{
+		AppState.VodStreamSelection.Stream = vodStream;
+		if (vodStream is not null)
+		{
+			AppState.NavigateTo($"/movies/{vodStream.Id}");
+		}
+
+		StateHasChanged();
+		return Task.CompletedTask;
+	}
+
+	private async Task OnMovieFavoritesChanged()
+	{
+		var countsChanged = await UpdateDefaultCategoryCountsAsync();
+		if (countsChanged)
+		{
+			await ReloadVodCategoryListAsync();
+		}
+
+		if (AppState.VodCategorySelection.Category?.IsFavorites == true)
+		{
+			await ReloadMovieGridAsync();
+		}
+	}
+
+	private async Task ReloadMovieGridAsync()
+	{
+		if (_movieGrid is null)
+		{
+			ReloadMovieGrid();
+			return;
+		}
+
+		await _movieGrid.RefreshDataAsync();
+	}
+
+	private async Task<bool> UpdateDefaultCategoryCountsAsync()
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		if (serviceId == 0)
+		{
+			return false;
+		}
+
+		var movies = VodStreamsRepo.StreamAllAsync()
+			.Where(movie => movie.IptvServiceAccountId == serviceId)
+			.ToList();
+		var categories = VodCategoriesRepo.StreamAllAsync()
+			.Where(category => category.IptvServiceAccountId == serviceId)
+			.ToList();
+
+		var countsChanged = false;
+
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			VodCategory.DefaultVodCategory.All,
+			L["Media_AllMovies"],
+			movies.Count);
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			VodCategory.DefaultVodCategory.Favorites,
+			L["Media_Favorites"],
+			movies.Count(movie => movie.IsFavorite));
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			VodCategory.DefaultVodCategory.ContinueWatching,
+			L["Media_ContinueWatching"],
+			movies.Count(movie => VodMovieProgressService.CanResume(movie)));
+
+		return countsChanged;
+	}
+
+	private async Task<bool> UpsertDefaultCategoryAsync(
+		List<VodCategory> categories,
+		VodCategory.DefaultVodCategory categoryType,
+		string categoryName,
+		int streamCount)
+	{
+		var categoryId = categoryType.ToString();
+		var category = categories.FirstOrDefault(entry => entry.CategoryId == categoryId);
+		if (category is null)
+		{
+			var serviceId = AppState.CurrentService?.Id ?? 0;
+			category = new VodCategory
+			{
+				IptvServiceAccountId = serviceId,
+				CategoryId = categoryId,
+				CategoryName = categoryName,
+				StreamCount = streamCount
+			};
+			await VodCategoriesRepo.AddAsync(category);
+			categories.Add(category);
+			return true;
+		}
+
+		if (category.StreamCount == streamCount && category.CategoryName == categoryName)
+		{
+			return false;
+		}
+
+		category.StreamCount = streamCount;
+		category.CategoryName = categoryName;
+		await VodCategoriesRepo.ReplaceAsync(category);
+		return true;
+	}
+}

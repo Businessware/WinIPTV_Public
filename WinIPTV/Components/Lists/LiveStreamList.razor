@@ -1,0 +1,167 @@
+@using WinIPTV.Components.Grids
+@using WinIPTV.Components.Utils
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@using WinIPTV.Components.State
+@inject AppState AppState
+@inject LocalStorageService LocalStorage
+@inject ICrudRepository<LiveStream> LiveStreamsRepo
+
+<EntityVirtualList TEntity="LiveStream"
+				   ListElementId="streamList"
+				   ContainerClass="stream-list"
+				   ListContainerClass="scrollable-list"
+				   ListClass="extra-dense"
+				   ItemClass="extra-dense"
+				   ItemHeight="65"
+				   EnableScrollTracking="true"
+				   EnableScrollRestore="false"
+				   SelectionMode="@MudBlazor.SelectionMode.SingleSelection"
+				   SelectedValue="@AppState.LiveStreamSelection.Stream"
+				   SelectedValueChanged="@OnSelectedStreamChanged"
+				   OnItemSelected="@OnSelectedStream"
+				   OnSearchUpdated="@OnSearchUpdatedInternal"
+				   SearchText="@AppState.LiveStreamSelection.StreamFilter"
+				   QueryProvider="@GetListItemQuery">
+
+	<ItemTemplate Context="item">
+		<StreamListItem StreamId="@item.sid"
+						ThumbnailUrl="@item.StreamIcon"
+						Title="@item.Name"
+						Subtitle="@GetStreamSubtitle(item)"
+						Selected="@(item.sid == AppState.LiveStreamSelection.Stream?.sid)"
+						IsFavorite="@item.IsFavorite"
+						IsFavoriteChanged="@(isFavorite => OnFavoriteChangedAsync(item, isFavorite))"
+						SelectedBackColor="Color.Primary"
+						SelectedColor="Color.Surface"
+						HoverBackColor="Color.Secondary"
+						HoverColor="Color.Surface" />
+	</ItemTemplate>
+
+</EntityVirtualList>
+
+@code
+{
+	[Parameter] public EventCallback<LiveStream?> OnItemSelected { get; set; }
+	[Parameter] public EventCallback<string?> OnSearchUpdated { get; set; }
+	[Parameter] public EventCallback OnFavoritesChanged { get; set; }
+	[Parameter] public string? ActiveEpgTitle { get; set; }
+	[Parameter] public IReadOnlyDictionary<string, string>? ActiveEpgTitles { get; set; }
+
+	private string GetStreamSubtitle(LiveStream stream)
+	{
+		if (ActiveEpgTitles?.TryGetValue(stream.sid, out var cachedTitle) == true
+			&& !string.IsNullOrWhiteSpace(cachedTitle))
+		{
+			return StripEpgTimeRange(cachedTitle);
+		}
+
+		var isSelected = stream.sid == AppState.LiveStreamSelection.Stream?.sid;
+		if (isSelected && !string.IsNullOrWhiteSpace(ActiveEpgTitle))
+		{
+			return StripEpgTimeRange(ActiveEpgTitle);
+		}
+
+		return "No Program Found";
+	}
+
+	private static string StripEpgTimeRange(string value)
+	{
+		const int timeRangeLength = 14;
+		if (value.Length > timeRangeLength
+			&& value[2] == ':'
+			&& value[5] == ' '
+			&& value[6] == '-'
+			&& value[7] == ' '
+			&& value[10] == ':'
+			&& value[13] == ' ')
+		{
+			return value[timeRangeLength..].Trim();
+		}
+
+		return value;
+	}
+
+    private IQueryable<LiveStream> GetListItemQuery()
+    {
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+        IQueryable<LiveStream> query = LiveStreamsRepo.StreamAllAsync()
+			.Where(s => s.IptvServiceAccountId == serviceId);
+
+		var category = AppState.LiveCategorySelection!.Category;
+		if (category != null)
+		{
+			if (category.IsFavorites)
+			{
+				query = query.Where(s => s.IsFavorite);
+			}
+			else if (category.IsHistory)
+			{
+				query = query.Where(s => s.LastPlayedAt.HasValue);
+			}
+			else if (!string.IsNullOrEmpty(category.CategoryId) && !category.IsAll)
+			{
+				query = query.Where(s => s.CategoryId == category.CategoryId);
+			}
+
+			var filter = AppState.LiveStreamSelection!.StreamFilter;
+			if (!string.IsNullOrWhiteSpace(filter))
+			{
+				var f = filter.ToLower();
+				query = query.Where(s => s.Name.ToLower().Contains(filter.ToLower()));
+			}
+		}
+
+		if (category?.IsHistory != true)
+		{
+			query = query.OrderBy(s => s.Id);
+		}
+		else
+		{
+			query = query
+				.OrderByDescending(s => s.LastPlayedAt)
+				.Take(30);
+		}
+
+        return query;
+    }
+
+	private async Task OnFavoriteChangedAsync(LiveStream stream, bool isFavorite)
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		var persistedStream = await LiveStreamsRepo.GetByIdAsync(stream.Id);
+		if (persistedStream is null || persistedStream.IptvServiceAccountId != serviceId)
+		{
+			return;
+		}
+
+		persistedStream.IsFavorite = isFavorite;
+		await LiveStreamsRepo.ReplaceAsync(persistedStream);
+		stream.IsFavorite = isFavorite;
+
+		if (AppState.LiveStreamSelection.Stream?.Id == stream.Id)
+		{
+			AppState.LiveStreamSelection.Stream.IsFavorite = isFavorite;
+		}
+
+		await OnFavoritesChanged.InvokeAsync();
+	}
+
+    private async Task OnSearchUpdatedInternal(string? filterText)
+    {
+        AppState.LiveStreamSelection.StreamFilter = filterText;
+        await OnSearchUpdated.InvokeAsync(filterText);
+    }
+
+    private async Task OnSelectedStreamChanged(LiveStream? stream)
+    {
+        AppState.LiveStreamSelection.Stream = stream;
+        await Task.CompletedTask;
+    }
+
+    private async Task OnSelectedStream(LiveStream? stream)
+    {
+		// keep for compatibility with existing code paths
+		await OnItemSelected.InvokeAsync(stream);
+	}
+}

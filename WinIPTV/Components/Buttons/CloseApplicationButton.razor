@@ -1,0 +1,43 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using WinIPTV.Services
+@inject AppState AppState
+@inject IStringLocalizer<AppStrings> L
+
+<MudTooltip Text="@L["Shell_Close"]">
+    <MudIconButton Icon="@Icons.Material.Filled.Close"
+                   OnClick="@TriggerHostShutdown"
+                   Size="Size.Medium"
+				   Color="Color.Inherit"
+                   Disabled="@AppState.IsBusy" />
+</MudTooltip>
+
+@code {
+
+	protected override void OnInitialized()
+	{
+		AppState.BusyStatusChanged += OnUpdateState;
+	}
+
+	public void Dispose()
+	{
+		AppState.BusyStatusChanged -= OnUpdateState;
+	}
+
+	private void OnUpdateState()
+	{
+		InvokeAsync(StateHasChanged);
+	}
+
+	private void TriggerHostShutdown()
+	{
+		if (!string.IsNullOrEmpty(AppState.PageUrl))
+		{
+			AppState.TriggerHostShutdown();
+		}
+	}
+}

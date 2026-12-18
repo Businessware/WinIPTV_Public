@@ -1,0 +1,111 @@
+@using WinIPTV.Domain
+@inject IStringLocalizer<AppStrings> L
+
+<div class="@CardClass" role="button" tabindex="0" @onclick="@OnCardClicked" @onkeydown="@OnCardKeyDown">
+	<div class="movie-card-poster-frame">
+		@if (!string.IsNullOrWhiteSpace(Movie.StreamIcon))
+		{
+			<img class="movie-card-poster" src="@Movie.StreamIcon" alt="@Movie.Name" loading="lazy" />
+		}
+		else
+		{
+			<div class="movie-card-poster movie-card-poster-missing">
+				<MudIcon Icon="@Icons.Material.Filled.Movie" Size="Size.Large" />
+			</div>
+		}
+		<div class="movie-card-indicators" @onclick:stopPropagation="true">
+			<MudTooltip Text="@FavoriteTitle">
+				<MudIconButton Icon="@FavoriteIcon"
+							   Color="@FavoriteColor"
+							   Size="Size.Small"
+							   Variant="Variant.Text"
+							   DropShadow="false"
+							   OnClick="@ToggleFavoriteAsync"
+							   aria-label="@FavoriteTitle" />
+			</MudTooltip>
+			@if (Movie.IsViewed)
+			{
+				<MudTooltip Text="@L["Common_Viewed"]">
+					<span class="movie-card-viewed-indicator">
+						<MudIcon Icon="@Icons.Material.Filled.CheckCircle"
+								 Color="Color.Success"
+								 Size="Size.Small"
+								 Class="movie-card-viewed-icon" />
+					</span>
+				</MudTooltip>
+			}
+		</div>
+	</div>
+	<div class="movie-card-copy">
+		<MudTooltip Text="@DisplayTitle" Delay="700" Placement="Placement.Top">
+			<div class="movie-card-title">@DisplayTitle</div>
+		</MudTooltip>
+		<div class="movie-card-year">@DisplayYear</div>
+	</div>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public VodStream Movie { get; set; } = default!;
+	[Parameter] public bool Selected { get; set; }
+	[Parameter] public EventCallback<VodStream> OnSelected { get; set; }
+	[Parameter] public EventCallback<bool> IsFavoriteChanged { get; set; }
+
+	private string CardClass => Selected ? "movie-card selected" : "movie-card";
+	private string DisplayTitle => RemoveReleaseYear(Movie.Name, Movie.ReleaseYear);
+	private string DisplayYear => string.IsNullOrWhiteSpace(Movie.ReleaseYear) ? "" : Movie.ReleaseYear!;
+	private string FavoriteIcon => Movie.IsFavorite ? Icons.Material.Filled.Favorite : Icons.Material.Outlined.FavoriteBorder;
+	private Color FavoriteColor => Movie.IsFavorite ? Color.Error : Color.Default;
+	private string FavoriteTitle => Movie.IsFavorite ? L["Common_RemoveFavorite"] : L["Common_AddFavorite"];
+
+	private async Task OnCardClicked()
+	{
+		await OnSelected.InvokeAsync(Movie);
+	}
+
+	private async Task OnCardKeyDown(KeyboardEventArgs args)
+	{
+		if (args.Key is "Enter" or " ")
+		{
+			await OnSelected.InvokeAsync(Movie);
+		}
+	}
+
+	private async Task ToggleFavoriteAsync()
+	{
+		Movie.IsFavorite = !Movie.IsFavorite;
+		await IsFavoriteChanged.InvokeAsync(Movie.IsFavorite);
+	}
+
+	private static string RemoveReleaseYear(string title, string? releaseYear)
+	{
+		if (string.IsNullOrWhiteSpace(releaseYear))
+		{
+			return title;
+		}
+
+		var year = releaseYear.Trim();
+		if (year.Length < 4)
+		{
+			return title;
+		}
+
+		year = year[..4];
+		var patterns = new[]
+		{
+			$" - {year}",
+			$" ({year})",
+			$" [{year}]",
+			$" {year}"
+		};
+
+		foreach (var pattern in patterns)
+		{
+			if (title.EndsWith(pattern, StringComparison.Ordinal))
+			{
+				return title[..^pattern.Length].Trim();
+			}
+		}
+
+		return title;
+	}
+}

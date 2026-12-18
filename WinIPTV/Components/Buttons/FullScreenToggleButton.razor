@@ -1,0 +1,78 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@inject IJSRuntime JS
+@inject IStringLocalizer<AppStrings> L
+@implements IDisposable
+
+<MudTooltip Text="@_tooltip">
+    <MudIconButton Icon="@_currentIcon"
+                   OnClick="@ToggleFullScreen"
+                   Size="Size.Medium"
+				   Color="Color.Inherit" />
+</MudTooltip>
+
+@code {
+    private string _currentIcon = Icons.Material.Filled.Fullscreen;
+    private string _tooltip = string.Empty;
+
+    [Parameter]
+    public EventCallback<bool> OnFullScreenChanged { get; set; }
+
+    [JSInvokable("UpdateFullScreenState")]
+    public static Task UpdateFullScreenState(bool isFullScreen)
+    {
+        Instance?.SetFullScreenState(isFullScreen);
+        return Task.CompletedTask;
+    }
+
+    private void SetFullScreenState(bool isFullScreen)
+    {
+        _currentIcon = isFullScreen ? Icons.Material.Filled.FullscreenExit : Icons.Material.Filled.Fullscreen;
+        _tooltip = isFullScreen ? L["Shell_ExitFullscreenShortcut"] : L["Shell_EnterFullscreenShortcut"];
+
+        _ = OnFullScreenChanged.InvokeAsync(isFullScreen);
+
+        InvokeAsync(StateHasChanged);
+    }
+
+    private static FullScreenToggleButton? Instance;
+
+    protected override void OnInitialized()
+    {
+        Instance = this;
+    }
+
+	public void Dispose()
+	{
+		if (Instance == this)
+		{
+			Instance = null;
+		}
+	}
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Listen to full-screen change event
+            await JS.InvokeVoidAsync("eval", $@"
+                window.addEventListener('fullScreenChanged', function (e) {{
+                    DotNet.invokeMethodAsync('{typeof(FullScreenToggleButton).Assembly.GetName().Name}', 'UpdateFullScreenState', e.detail);
+                }});
+            ");
+
+            // Fetch current fullscreen state on startup
+            var isFull = await JS.InvokeAsync<bool>("getFullScreenState");
+            SetFullScreenState(isFull);
+        }
+    }
+
+    private async Task ToggleFullScreen()
+    {
+		await JS.InvokeVoidAsync("toggleFullScreenWinForm");
+	}
+}

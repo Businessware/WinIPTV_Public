@@ -1,0 +1,75 @@
+@using MudBlazor
+@using WinIPTV.Helpers
+@using WinIPTV.Services
+@using WinIPTV.Themes
+@inject ThemeService ThemeService
+
+@if (!string.IsNullOrWhiteSpace(SvgDataUri))
+{
+	<MudImage Src="@SvgDataUri"
+		      ObjectFit="@ObjectFit"
+			  ObjectPosition="@ObjectPosition"
+			  Width="@Width"
+			  Height="@Height"
+			  Class="@Class"
+			  Style="@Style"
+			  Alt="@Alt" />
+}
+
+@code {
+	[Parameter]
+	public ObjectFit ObjectFit { get; set; }
+
+	[Parameter]
+	public ObjectPosition ObjectPosition { get; set; }
+
+	[Parameter]
+	public string Icon { get; set; } = null!;
+
+	[Parameter]
+	public string? Color { get; set; }
+
+	[Parameter]
+	public string ColorHex { get; set; } = "#000000";
+
+	[Parameter]
+	public int Width { get; set; } = 24;
+
+	[Parameter]
+	public int Height { get; set; } = 24;
+
+	[Parameter]
+	public string? Alt { get; set; } = "icon";
+
+	[Parameter]
+	public string? Class { get; set; }
+
+	[Parameter]
+	public string? Style { get; set; }
+
+	private string? SvgDataUri;
+
+	protected override void OnParametersSet()
+	{
+		if (string.IsNullOrWhiteSpace(Icon))
+		{
+			return;
+		}
+		if (string.IsNullOrEmpty(Color))
+		{
+			Color =
+				MudBlazor.Color.Primary
+				.ToMudColor(ThemeService.CurrentTheme, ThemeService.IsDarkMode).Value;
+		}
+		var themedIcon = SvgColorEditor.ReplaceCurrentColor(Icon, Color);
+		SvgDataUri = ConvertToDataUri(themedIcon);
+	}
+
+	private string ConvertToDataUri(string svg)
+	{
+		var bytes = System.Text.Encoding.UTF8.GetBytes(svg);
+		var base64 = Convert.ToBase64String(bytes);
+		return $"data:image/svg+xml;base64,{base64}";
+	}
+}
+

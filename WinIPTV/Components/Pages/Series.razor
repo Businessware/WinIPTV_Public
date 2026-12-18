@@ -1,0 +1,202 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/series"
+@using WinIPTV.Components.Grids
+@using WinIPTV.Components.Lists
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inherits StateAwareBasePage
+@inject ICrudRepository<SeriesCategory> SeriesCategoriesRepo
+@inject ICrudRepository<SeriesItem> SeriesItemsRepo
+@inject ICrudRepository<SeriesEpisodeProgress> SeriesEpisodeProgressRepo
+@inject IStringLocalizer<AppStrings> L
+
+<PageTitle>@PageTitle</PageTitle>
+
+<MudPaper Elevation="6" Class="pa-1 pb-2">
+	<MudStack Row="true" Class="list-flex movies-flex" Spacing="1">
+		<SeriesCategoryList @ref="_categoryList"
+							OnItemSelected="@OnCategoryItemSelected"
+							OnSearchUpdated="@OnCategorySearchUpdated" />
+		<div class="main-content movies-main-content">
+			<SeriesCardGrid @key="@RefreshKey"
+							@ref="_seriesGrid"
+							OnItemSelected="@OnSeriesItemSelected"
+							OnSearchUpdated="@OnSeriesSearchUpdated"
+							OnFavoritesChanged="@OnSeriesFavoritesChanged" />
+		</div>
+	</MudStack>
+</MudPaper>
+
+@code {
+	private SeriesCategoryList? _categoryList;
+	private SeriesCardGrid? _seriesGrid;
+
+	protected override string PageTitle => L["Common_Series"];
+	protected override string PageUrl => "/series";
+
+	protected override async Task OnAfterRenderingAsync(bool firstRender)
+	{
+		if (!firstRender)
+		{
+			return;
+		}
+
+		await UpdateDefaultCategoryCountsAsync();
+		await ReloadSeriesCategoryListAsync();
+	}
+
+	private void OnCategoryItemSelected(SeriesCategory? seriesCategory)
+	{
+		AppState.SeriesCategorySelection.Category = seriesCategory;
+		ReloadSeriesGrid();
+	}
+
+	private async Task ReloadSeriesCategoryListAsync()
+	{
+		if (_categoryList is null)
+		{
+			StateHasChanged();
+			return;
+		}
+
+		await _categoryList.RefreshDataAsync();
+	}
+
+	private void ReloadSeriesGrid()
+	{
+		RefreshKey = Guid.NewGuid();
+		StateHasChanged();
+	}
+
+	private async Task OnCategorySearchUpdated(string? searchFilter)
+	{
+		AppState.SeriesCategorySelection.CategoryFilter = searchFilter;
+		await ReloadSeriesCategoryListAsync();
+	}
+
+	private void OnSeriesSearchUpdated(string? searchFilter)
+	{
+		AppState.SeriesItemSelection.SeriesFilter = searchFilter;
+	}
+
+	private Task OnSeriesItemSelected(SeriesItem? seriesItem)
+	{
+		AppState.SeriesItemSelection.Series = seriesItem;
+		if (seriesItem is not null)
+		{
+			AppState.NavigateTo($"/series/{seriesItem.Id}");
+		}
+
+		StateHasChanged();
+		return Task.CompletedTask;
+	}
+
+	private async Task OnSeriesFavoritesChanged()
+	{
+		var countsChanged = await UpdateDefaultCategoryCountsAsync();
+		if (countsChanged)
+		{
+			await ReloadSeriesCategoryListAsync();
+		}
+
+		if (AppState.SeriesCategorySelection.Category?.IsFavorites == true)
+		{
+			await ReloadSeriesGridAsync();
+		}
+	}
+
+	private async Task ReloadSeriesGridAsync()
+	{
+		if (_seriesGrid is null)
+		{
+			ReloadSeriesGrid();
+			return;
+		}
+
+		await _seriesGrid.RefreshDataAsync();
+	}
+
+	private async Task<bool> UpdateDefaultCategoryCountsAsync()
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		if (serviceId == 0)
+		{
+			return false;
+		}
+
+		var seriesItems = SeriesItemsRepo.StreamAllAsync()
+			.Where(series => series.IptvServiceAccountId == serviceId)
+			.ToList();
+		var continueWatchingSeriesIds = SeriesEpisodeProgressRepo.StreamAllAsync()
+			.Where(progress => progress.IptvServiceAccountId == serviceId
+				&& (progress.IsViewed || (!progress.IsViewed
+					&& progress.ResumePositionSeconds >= VodMovieProgressService.ResumeStartThresholdSeconds)))
+			.Select(progress => progress.SeriesItemId)
+			.Distinct()
+			.ToHashSet();
+		var continueWatchingCount = seriesItems.Count(series =>
+			!series.IsViewed && continueWatchingSeriesIds.Contains(series.Id));
+		var categories = SeriesCategoriesRepo.StreamAllAsync()
+			.Where(category => category.IptvServiceAccountId == serviceId)
+			.ToList();
+
+		var countsChanged = false;
+
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			SeriesCategory.DefaultSeriesCategory.All,
+			L["Media_AllSeries"],
+			seriesItems.Count);
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			SeriesCategory.DefaultSeriesCategory.Favorites,
+			L["Media_Favorites"],
+			seriesItems.Count(series => series.IsFavorite));
+		countsChanged |= await UpsertDefaultCategoryAsync(
+			categories,
+			SeriesCategory.DefaultSeriesCategory.ContinueWatching,
+			L["Media_ContinueWatching"],
+			continueWatchingCount);
+
+		return countsChanged;
+	}
+
+	private async Task<bool> UpsertDefaultCategoryAsync(
+		List<SeriesCategory> categories,
+		SeriesCategory.DefaultSeriesCategory categoryType,
+		string categoryName,
+		int streamCount)
+	{
+		var categoryId = categoryType.ToString();
+		var category = categories.FirstOrDefault(entry => entry.CategoryId == categoryId);
+		if (category is null)
+		{
+			var serviceId = AppState.CurrentService?.Id ?? 0;
+			category = new SeriesCategory
+			{
+				IptvServiceAccountId = serviceId,
+				CategoryId = categoryId,
+				CategoryName = categoryName,
+				StreamCount = streamCount
+			};
+			await SeriesCategoriesRepo.AddAsync(category);
+			categories.Add(category);
+			return true;
+		}
+
+		if (category.StreamCount == streamCount && category.CategoryName == categoryName)
+		{
+			return false;
+		}
+
+		category.StreamCount = streamCount;
+		category.CategoryName = categoryName;
+		await SeriesCategoriesRepo.ReplaceAsync(category);
+		return true;
+	}
+}

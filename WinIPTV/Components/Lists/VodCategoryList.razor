@@ -1,0 +1,103 @@
+@using WinIPTV.Components.Grids
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inject AppState AppState
+@inject ICrudRepository<VodCategory> VodCategoriesRepo
+
+<EntityVirtualList @ref="_categoryList"
+				   TEntity="VodCategory"
+				   ListElementId="vodCategoryList"
+				   ContainerClass="category-list"
+				   ListContainerClass="scrollable-list"
+				   ListClass="extra-dense"
+				   ItemClass="extra-dense"
+				   ItemHeight="65"
+				   EnableScrollTracking="true"
+				   EnableScrollRestore="false"
+				   SelectionMode="@MudBlazor.SelectionMode.SingleSelection"
+				   SelectedValue="@AppState.VodCategorySelection.Category"
+				   SelectedValueChanged="@OnSelectedCategoryChanged"
+				   OnItemSelected="@OnSelectedCategory"
+				   OnSearchUpdated="@OnSearchUpdatedInternal"
+				   SearchText="@AppState.VodCategorySelection.CategoryFilter"
+				   QueryProvider="@GetListItemQuery">
+
+	<ItemTemplate Context="item">
+		<CategoryListItem Title="@item.CategoryName"
+						  StreamCount="@item.StreamCount"
+						  CategoryId="@item.CategoryId"
+						  Selected="@(item.CategoryId == AppState.VodCategorySelection.Category?.CategoryId)"
+						  SelectedBackColor="Color.Primary"
+						  SelectedColor="Color.Surface"
+						  HoverBackColor="Color.Secondary"
+						  HoverColor="Color.Surface" />
+	</ItemTemplate>
+
+</EntityVirtualList>
+
+@code
+{
+	private EntityVirtualList<VodCategory>? _categoryList;
+
+	[Parameter] public EventCallback<VodCategory?> OnItemSelected { get; set; }
+	[Parameter] public EventCallback<string?> OnSearchUpdated { get; set; }
+
+	protected override void OnInitialized()
+	{
+		if (AppState.VodCategorySelection.Category == null)
+		{
+			AppState.VodCategorySelection.Category = VodCategory.AllMovies;
+		}
+	}
+
+	private IQueryable<VodCategory> GetListItemQuery()
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		IQueryable<VodCategory> query = VodCategoriesRepo.StreamAllAsync()
+			.Where(category => category.IptvServiceAccountId == serviceId)
+			.OrderBy(category =>
+				category.CategoryId == nameof(VodCategory.DefaultVodCategory.All) ? 0 :
+				category.CategoryId == nameof(VodCategory.DefaultVodCategory.Favorites) ? 1 :
+				category.CategoryId == nameof(VodCategory.DefaultVodCategory.ContinueWatching) ? 2 :
+				3)
+			.ThenBy(category => category.CategoryName)
+			.Select(category => category);
+
+		var filter = AppState.VodCategorySelection.CategoryFilter;
+		if (!string.IsNullOrWhiteSpace(filter))
+		{
+			var f = filter.ToLower();
+			query = query.Where(category => category.CategoryName.ToLower().Contains(f));
+		}
+
+		return query;
+	}
+
+	public async Task RefreshDataAsync()
+	{
+		if (_categoryList is null)
+		{
+			await InvokeAsync(StateHasChanged);
+			return;
+		}
+
+		await _categoryList.RefreshDataAsync();
+	}
+
+	private async Task OnSearchUpdatedInternal(string? filterText)
+	{
+		AppState.VodCategorySelection.CategoryFilter = filterText;
+		await OnSearchUpdated.InvokeAsync(filterText);
+	}
+
+	private async Task OnSelectedCategoryChanged(VodCategory? category)
+	{
+		AppState.VodCategorySelection.Category = category;
+		await Task.CompletedTask;
+	}
+
+	private async Task OnSelectedCategory(VodCategory? category)
+	{
+		await OnItemSelected.InvokeAsync(category);
+	}
+}

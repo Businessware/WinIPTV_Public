@@ -1,0 +1,219 @@
+@using MudBlazor.Utilities
+@using WinIPTV.Themes
+@using WinIPTV.Services
+@using WinIPTV.Components.Images
+@implements IDisposable
+@inject AppState AppState
+@inject ThemeService ThemeService
+@inject AppIcons AppIcons
+
+<MudPaper Style="@GetBkgndStyle()"
+		  Width="100%"
+		  Elevation="0"
+		  Class="position-relative"
+		  @onclick="()=> _isHovered = false"
+		  @onmouseenter="() => _isHovered = true"
+		  @onmouseleave="() => _isHovered = false">
+	<div style="position: absolute; top: 1px; right: 2px; z-index: 2;"
+		 @onclick:stopPropagation="true"
+		 @onmousedown:preventDefault="true"
+		 @onmousedown:stopPropagation="true">
+		<MudIconButton Icon="@FavoriteIcon"
+					   Color="@FavoriteColor"
+					   Size="Size.Small"
+					   Variant="@Variant.Text"
+					   DropShadow="false"
+					   title="@FavoriteTitle"
+					   OnClick="@ToggleFavoriteAsync" />
+	</div>
+	<MudStack Row="true" Spacing="1" Style="min-width: 0;">
+		<MudItem Class="d-flex justify-left" Style="flex: 0 0 56px;">
+			@if (!string.IsNullOrEmpty(ThumbnailUrl))
+			{
+				<MudImage ObjectFit="@ObjectFit.Contain"
+						  Width="48"
+						  Height="48"
+						  FallbackSrc="svg/LiveTv_24x24.svg"
+						  Src="@ThumbnailUrl"
+						  Class="ml-1 mt-1 mb-1 pa-0"
+						  Style="width: 48px;"/>
+			}
+			else
+			{
+				<ThemedSvgImage ObjectFit="@ObjectFit.Contain"
+						  Width="48"
+						  Height="48"
+                          Icon="@AppIcons.LiveTv_24x24"
+                          Color="@(_iconColor)"
+						  Class="ml-1 mt-1 mb-1 pa-0"
+						  Style="width: 48px;"/>
+			}
+		</MudItem>
+		<MudItem Class="mt-2 ml-2" Style="min-width: 0; flex: 1 1 auto; overflow: hidden; padding-right: 28px;">
+			<MudStack Spacing="1" Style="min-width: 0;">
+				<MudTooltip Delay="1000"
+							Class="mt-2 ml-n8"
+							Text="@Title"
+							Arrow="true"
+							Placement="@Placement.Top">
+					<MudText Typo="Typo.subtitle2"
+							 Class="ml-2"
+							 Style="@GetTextStyle()">
+						@Title
+					</MudText>
+					<MudText Typo="Typo.caption"
+							 Class="ml-2"
+							 Style="@GetTextStyle()">
+						@Subtitle
+					</MudText>
+				</MudTooltip>
+			</MudStack>
+		</MudItem>
+	</MudStack>
+</MudPaper>
+
+@code {
+
+	[Parameter]
+	public string StreamId { get; set; } = null!;
+
+	[Parameter]
+	public string ThumbnailUrl { get; set; } = "";
+
+	[Parameter]
+	public string Title { get; set; } = "";
+
+    [Parameter]
+    public string Subtitle { get; set; } = "";
+
+    [Parameter]
+    public bool Selected { get; set; }
+
+	[Parameter]
+	public bool IsFavorite { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> IsFavoriteChanged { get; set; }
+
+    [Parameter]
+    public Color SelectedColor { get; set; }
+
+    [Parameter]
+    public Color SelectedBackColor { get; set; }
+
+    [Parameter]
+    public Color HoverColor { get; set; }
+
+    [Parameter]
+    public Color HoverBackColor { get; set; }
+
+    [Parameter]
+    public Color NormalColor { get; set; }
+
+    [Parameter]
+    public Color NormalBackColor { get; set; }
+
+    private bool _isHovered = false;
+    private MudColor _selectedBackColor = default!;
+    private MudColor _selectedColor = default!;
+    private MudColor _hoverBackColor = default!;
+    private MudColor _hoverColor = default!;
+    private MudColor _normalBackColor = default!;
+    private MudColor _normalColor = default!;
+    private string _iconColor = null!;
+	private string FavoriteIcon =>
+		IsFavorite ? Icons.Material.Filled.Favorite : Icons.Material.Outlined.FavoriteBorder;
+	private Color FavoriteColor => IsFavorite ? Color.Error : Color.Default;
+	private string FavoriteTitle => IsFavorite ? "Remove favorite" : "Add favorite";
+
+    protected override void OnInitialized()
+    {
+		ThemeService.OnThemeChanged += OnThemeChanged;
+	}
+
+	public void Dispose()
+	{
+		ThemeService.OnThemeChanged -= OnThemeChanged;
+	}
+
+    protected override void OnParametersSet()
+    {
+        SetTheme();
+        var selStreamId = AppState.LiveStreamSelection!.Stream?.sid;
+		if (!string.IsNullOrEmpty(selStreamId) && StreamId == selStreamId)
+        {
+            Selected = true;
+        }
+    }
+
+	private void SetTheme()
+	{
+		var theme = ThemeService.CurrentTheme;
+		var isDarkMode = ThemeService.IsDarkMode;
+
+		_hoverColor = HoverColor.ToMudColor(theme, isDarkMode);
+		_normalBackColor = Color.Surface.ToMudColor(theme, isDarkMode);
+		_normalColor = isDarkMode ? theme.PaletteDark.TextPrimary : theme.PaletteLight.TextPrimary;
+
+		_selectedBackColor = SelectedBackColor.ToMudColor(theme, isDarkMode);
+		_selectedColor = SelectedColor.ToMudColor(theme, isDarkMode);
+		_hoverBackColor = HoverBackColor.ToMudColor(theme, isDarkMode);
+
+		if (Color.Primary.ToMudColor(theme, isDarkMode) == Color.Secondary.ToMudColor(theme, isDarkMode))
+		{
+			_selectedBackColor =
+				isDarkMode
+				? SelectedBackColor.ToMudColor(theme, isDarkMode).ColorLighten(0.10d)
+				: SelectedBackColor.ToMudColor(theme, isDarkMode).ColorDarken(0.10d);
+			_selectedColor = SelectedColor.ToMudColor(theme, isDarkMode);
+
+			_hoverBackColor =
+				isDarkMode
+				? HoverBackColor.ToMudColor(theme, isDarkMode).ColorDarken(0.10d)
+				: HoverBackColor.ToMudColor(theme, isDarkMode).ColorLighten(0.10d);
+		}
+
+		StateHasChanged();
+	}
+
+	public void OnThemeChanged()
+	{
+		SetTheme();
+	}
+
+    private string _bkgndStyle = "background-color: ";
+    private string GetBkgndStyle()
+    {
+        if (_isHovered)
+        {
+            return $"{_bkgndStyle}{_hoverBackColor.ToString(MudColorOutputFormats.Hex)}";
+        }
+        if (Selected)
+        {
+            _isHovered = false;
+            return $"{_bkgndStyle}{_selectedBackColor.ToString(MudColorOutputFormats.Hex)}";
+        }
+        return $"{_bkgndStyle}{_normalBackColor.ToString(MudColorOutputFormats.Hex)}";
+    }
+
+	private string _textStyle = "display: block; max-width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ";
+
+    private string GetTextStyle()
+    {
+		if (_isHovered)
+		{
+			return $"{_textStyle}{_hoverColor.ToString(MudColorOutputFormats.Hex)}";
+		}
+		else if (Selected)
+		{
+			return $"{_textStyle}{_selectedColor.ToString(MudColorOutputFormats.Hex)}";
+		}
+		return $"{_textStyle}{_normalColor.ToString(MudColorOutputFormats.Hex)}";
+	}
+
+	private async Task ToggleFavoriteAsync()
+	{
+		IsFavorite = !IsFavorite;
+		await IsFavoriteChanged.InvokeAsync(IsFavorite);
+	}
+}

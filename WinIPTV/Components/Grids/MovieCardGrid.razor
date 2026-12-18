@@ -1,0 +1,263 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.EntityFrameworkCore
+@using WinIPTV.Components.Cards
+@using WinIPTV.Components.Search
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inject AppState AppState
+@inject IJSRuntime JS
+@inject ICrudRepository<VodStream> VodStreamsRepo
+@inject IStringLocalizer<AppStrings> L
+
+<div class="movie-grid-shell">
+	<MudPaper Elevation="0" Outlined="false" Class="movie-grid-control-box">
+		<MudStack Row="true" Spacing="1">
+			<SearchBox SearchText="@AppState.VodStreamSelection.StreamFilter"
+					   OnSearch="@OnSearchUpdatedInternal" />
+			@if (CanShowSelectedMovie)
+			{
+				<MudIconButton Color="Color.Default"
+							   Variant="@Variant.Filled"
+							   Class="movie-grid-show-selected"
+							   Icon="@Icons.Material.Outlined.Compress"
+							   Size="Size.Medium"
+							   DropShadow="false"
+							   OnClick="@ShowSelectedMovieAsync"
+							   aria-label="@L["Media_GoToSelectedMovie"]" />
+			}
+		</MudStack>
+	</MudPaper>
+	<MudPaper id="@GridElementId"
+			  Class="movie-grid-scroll"
+			  Elevation="0"
+			  Outlined="true">
+		@if (_columns <= 0)
+		{
+			<div class="movie-grid-status">
+				<MudProgressCircular Indeterminate="true" Size="Size.Small" />
+			</div>
+		}
+		else
+		{
+			<Virtualize @ref="_virtualize"
+						ItemsProvider="@LoadRows"
+						Context="row"
+						ItemSize="@RowHeight"
+						OverscanCount="2">
+				<div class="movie-grid-row" style="@GetRowStyle()">
+					@foreach (var movie in row.Movies)
+					{
+						<MovieCard Movie="@movie"
+								   Selected="@(movie.Id == AppState.VodStreamSelection.Stream?.Id)"
+								   OnSelected="@OnSelectedMovie"
+								   IsFavoriteChanged="@(isFavorite => OnFavoriteChangedAsync(movie, isFavorite))" />
+					}
+				</div>
+			</Virtualize>
+		}
+	</MudPaper>
+</div>
+
+@code {
+	private const int CardWidth = 146;
+	private const int PosterHeight = 216;
+	private const int CopyHeight = 60;
+	private const int ColumnGap = 22;
+	private const int RowGap = 34;
+	private const int HorizontalPadding = 22;
+	private const int RowHeight = PosterHeight + CopyHeight + RowGap;
+	private const string GridElementId = "movieGrid";
+
+	private Virtualize<MovieGridRow>? _virtualize;
+	private int _columns;
+
+	[Parameter] public EventCallback<VodStream?> OnItemSelected { get; set; }
+	[Parameter] public EventCallback<string?> OnSearchUpdated { get; set; }
+	[Parameter] public EventCallback OnFavoritesChanged { get; set; }
+
+	private bool CanShowSelectedMovie =>
+		AppState.VodStreamSelection.Stream is not null;
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			await UpdateColumnCountAsync();
+			_ = RestoreSelectedMovieAfterRenderAsync();
+			return;
+		}
+	}
+
+	private async Task RestoreSelectedMovieAfterRenderAsync()
+	{
+		await Task.Yield();
+		await ShowSelectedMovieAsync(waitForReady: true);
+	}
+
+	public async Task RefreshDataAsync()
+	{
+		if (_virtualize is not null)
+		{
+			await _virtualize.RefreshDataAsync();
+		}
+
+		await InvokeAsync(StateHasChanged);
+	}
+
+	private async Task UpdateColumnCountAsync()
+	{
+		var width = await JS.InvokeAsync<int>("sizeHelper.getElementWidthById", GridElementId);
+		var availableWidth = Math.Max(0, width - (HorizontalPadding * 2));
+		var columns = Math.Max(1, (availableWidth + ColumnGap) / (CardWidth + ColumnGap));
+		if (_columns != columns)
+		{
+			_columns = columns;
+			await RefreshDataAsync();
+		}
+	}
+
+	private IQueryable<VodStream> GetMovieQuery()
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		IQueryable<VodStream> query = VodStreamsRepo.StreamAllAsync()
+			.Where(movie => movie.IptvServiceAccountId == serviceId);
+
+		var category = AppState.VodCategorySelection.Category;
+		if (category is not null)
+		{
+			if (category.IsFavorites)
+			{
+				query = query.Where(movie => movie.IsFavorite);
+			}
+			else if (category.IsContinueWatching)
+			{
+				query = query.Where(movie => !movie.IsViewed
+					&& movie.ResumePositionSeconds >= VodMovieProgressService.ResumeStartThresholdSeconds);
+			}
+			else if (!string.IsNullOrEmpty(category.CategoryId) && !category.IsAll)
+			{
+				query = query.Where(movie => movie.CategoryId == category.CategoryId);
+			}
+		}
+
+		var filter = AppState.VodStreamSelection.StreamFilter;
+		if (!string.IsNullOrWhiteSpace(filter))
+		{
+			var f = filter.ToLower();
+			query = query.Where(movie => movie.Name.ToLower().Contains(f));
+		}
+
+		if (category?.IsContinueWatching == true)
+		{
+			query = query
+				.OrderByDescending(movie => movie.LastWatchedAtUtc)
+				.ThenBy(movie => movie.Name);
+		}
+		else
+		{
+			query = query
+				.OrderBy(movie => movie.Name)
+				.ThenBy(movie => movie.Id);
+		}
+
+		return query;
+	}
+
+	private async ValueTask<ItemsProviderResult<MovieGridRow>> LoadRows(ItemsProviderRequest request)
+	{
+		var columns = Math.Max(1, _columns);
+		var query = GetMovieQuery();
+		var totalMovies = await query.CountAsync();
+		var totalRows = (int)Math.Ceiling(totalMovies / (double)columns);
+		var movies = await query
+			.Skip(request.StartIndex * columns)
+			.Take(request.Count * columns)
+			.ToListAsync();
+
+		var rows = movies
+			.Select((movie, index) => new { movie, index })
+			.GroupBy(entry => entry.index / columns)
+			.Select(group => new MovieGridRow(
+				request.StartIndex + group.Key,
+				group.Select(entry => entry.movie).ToList()))
+			.ToList();
+
+		return new ItemsProviderResult<MovieGridRow>(rows, totalRows);
+	}
+
+	private string GetRowStyle() =>
+		$"grid-template-columns: repeat({_columns}, {CardWidth}px); min-height: {RowHeight}px;";
+
+	private async Task OnSearchUpdatedInternal(string? filterText)
+	{
+		AppState.VodStreamSelection.StreamFilter = filterText;
+		await RefreshDataAsync();
+		await OnSearchUpdated.InvokeAsync(filterText);
+	}
+
+	private async Task OnSelectedMovie(VodStream movie)
+	{
+		AppState.VodStreamSelection.Stream = movie;
+		await OnItemSelected.InvokeAsync(movie);
+		await InvokeAsync(StateHasChanged);
+	}
+
+	public Task ShowSelectedMovieAsync() =>
+		ShowSelectedMovieAsync(waitForReady: true);
+
+	private async Task ShowSelectedMovieAsync(bool waitForReady)
+	{
+		var selectedMovie = AppState.VodStreamSelection.Stream;
+		if (selectedMovie is null || _columns <= 0)
+		{
+			return;
+		}
+
+		var selectedIndex = await GetSelectedMovieIndexAsync(selectedMovie);
+		if (selectedIndex < 0)
+		{
+			return;
+		}
+
+		var rowIndex = selectedIndex / Math.Max(1, _columns);
+		var scrollTop = rowIndex * RowHeight;
+		if (waitForReady)
+		{
+			await JS.InvokeVoidAsync("scrollHelper.setScrollTopWhenReady", GridElementId, scrollTop, 20, 50);
+			return;
+		}
+
+		await JS.InvokeVoidAsync("scrollHelper.setScrollTop", GridElementId, scrollTop);
+	}
+
+	private async Task<int> GetSelectedMovieIndexAsync(VodStream selectedMovie)
+	{
+		var ids = await GetMovieQuery()
+			.Select(movie => movie.Id)
+			.ToListAsync();
+		return ids.IndexOf(selectedMovie.Id);
+	}
+
+	private async Task OnFavoriteChangedAsync(VodStream movie, bool isFavorite)
+	{
+		var serviceId = AppState.CurrentService?.Id ?? 0;
+		var persistedMovie = await VodStreamsRepo.GetByIdAsync(movie.Id);
+		if (persistedMovie is null || persistedMovie.IptvServiceAccountId != serviceId)
+		{
+			return;
+		}
+
+		persistedMovie.IsFavorite = isFavorite;
+		await VodStreamsRepo.ReplaceAsync(persistedMovie);
+		movie.IsFavorite = isFavorite;
+
+		if (AppState.VodStreamSelection.Stream?.Id == movie.Id)
+		{
+			AppState.VodStreamSelection.Stream.IsFavorite = isFavorite;
+		}
+
+		await OnFavoritesChanged.InvokeAsync();
+	}
+
+	private sealed record MovieGridRow(int Index, List<VodStream> Movies);
+}

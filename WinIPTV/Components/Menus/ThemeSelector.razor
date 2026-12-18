@@ -1,0 +1,126 @@
+@using WinIPTV.Themes
+@using WinIPTV.Services
+@implements IDisposable
+@inject ThemeService ThemeService
+@inject AppState AppState
+@inject NativePlayerBridge NativePlayer
+@inject IStringLocalizer<AppStrings> L
+
+<MudTooltip Text="@L["Shell_ChangeTheme"]" Placement="@Placement.Bottom">
+	<MudMenu @ref="_menu" @key="@_refreshKey"
+		     Icon="@Icons.Material.Filled.FormatPaint"
+			 Dense="true" Color="Color.Inherit"
+			 AnchorOrigin="Origin.BottomRight"
+			 TransformOrigin="Origin.TopCenter"
+			 Disabled="@_isDisabled"
+			 OpenChanged="@OnMenuOpenChanged">
+		@foreach (var themeEntry in Themes)
+		{
+			var theme = Themes[themeEntry.Key];
+			var color =
+				(ThemeService.IsDarkMode ? theme.PaletteDark.Primary : theme.PaletteLight.Primary);
+			var style = $"color: {color.Value};";
+			@if (themeEntry.Key == ThemeService.CurrentThemeName)
+			{
+				<MudMenuItem Icon="@Icons.Material.Filled.ArrowRightAlt"
+							 IconColor="Color.Primary"
+							 Style="@style"
+							 Disabled="@_isDisabled"
+							 OnClick="@(() => SetTheme(themeEntry.Key))">
+					@themeEntry.Key
+				</MudMenuItem>
+			}
+			else
+			{
+				<MudMenuItem Style="@style" OnClick="@(() => SetTheme(themeEntry.Key))">
+					@themeEntry.Key
+				</MudMenuItem>
+			}
+		}
+	</MudMenu>
+</MudTooltip>
+
+	@code {
+
+	private MudMenu _menu = default!;
+	private IDictionary<string, MudTheme> Themes = default!;
+	private Guid _refreshKey = Guid.NewGuid();
+	private bool _isAuthenticated;
+	private bool _isAuthenticationCompleted;
+	private bool _isDisabled =>
+		AppState.IsBusy || !_isAuthenticated || !_isAuthenticationCompleted;
+
+	protected override void OnInitialized()
+	{
+		Themes = ThemeService.Themes;
+		AppState.BusyStatusChanged += OnBusyStatusChanged;
+		AppState.PageUrlChanged += OnPageUrlChanged;
+		AppState.UserAuthenticationCompleted += OnUserAuthenticationCompleted;
+		AppState.UserAuthenticationChanged += OnUserAuthenticationChanged;
+		ThemeService.OnThemeChanged += OnThemeChanged;
+	}
+
+	public void Dispose()
+	{
+		_ = NativePlayer.SetAppOverlayVisibleAsync(false);
+		AppState.BusyStatusChanged -= OnBusyStatusChanged;
+		AppState.PageUrlChanged -= OnPageUrlChanged;
+		AppState.UserAuthenticationCompleted -= OnUserAuthenticationCompleted;
+		AppState.UserAuthenticationChanged -= OnUserAuthenticationChanged;
+		ThemeService.OnThemeChanged -= OnThemeChanged;
+	}
+
+	protected override void OnParametersSet()
+	{
+		_isAuthenticated = AppState.IsUserAuthenticated;
+		_isAuthenticationCompleted = AppState.AuthenticationCompleted;
+	}
+
+	private void OnBusyStatusChanged()
+	{
+		InvokeAsync(StateHasChanged);
+	}
+
+	private void OnPageUrlChanged()
+	{
+		_refreshKey = Guid.NewGuid();
+		InvokeAsync(StateHasChanged);
+	}
+
+    private async Task SetTheme(string themeName)
+    {
+		ThemeService.SetTheme(themeName, ThemeService.AppearanceMode);
+		AppState.Preferences!.ThemeName = themeName;
+		AppState.Preferences!.DarkTheme = ThemeService.IsDarkMode;
+		await AppState.SavePreferencesAsync();
+
+		AppState.SetBusyStatus(BusyStatus.NoShowBusy(this));
+		await InvokeAsync(StateHasChanged);
+		await Task.Delay(500);
+
+		AppState.SetBusyStatus(BusyStatus.Reset(this));
+		await InvokeAsync(StateHasChanged);
+	}
+
+	private Task OnMenuOpenChanged(bool isOpen)
+	{
+		return NativePlayer.SetAppOverlayVisibleAsync(isOpen);
+	}
+
+	private void OnThemeChanged()
+	{
+		_refreshKey = Guid.NewGuid();
+		InvokeAsync(StateHasChanged);
+	}
+
+	private void OnUserAuthenticationChanged()
+	{
+		_isAuthenticated = AppState.IsUserAuthenticated;
+	}
+
+	private void OnUserAuthenticationCompleted()
+	{
+		_isAuthenticationCompleted = AppState.AuthenticationCompleted;
+	}
+}
+

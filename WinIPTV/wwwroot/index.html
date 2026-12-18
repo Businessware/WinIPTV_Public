@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinIPTV</title>
+  <base href="/" />
+  <link href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap" rel="stylesheet" />
+  <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+  <link href="css/app.css" rel="stylesheet" />
+  <link href="WinIPTV.styles.css" rel="stylesheet" />
+
+  <style>
+    html, body {
+      background-color: transparent !important;
+    }
+
+    .app-ready-wrapper {
+      opacity: 0;
+      animation: fadeIn 0.3s ease-in forwards;
+    }
+
+    @keyframes fadeIn {
+      to {
+        opacity: 1;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!--<div id="app">Loading...</div>-->
+  <div id="app"></div>
+
+  <div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">🗙</a>
+  </div>
+
+  <Routes />
+
+  <script src="_framework/blazor.webview.js"></script>
+  <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+  <script src="js/scrollHelper.js"></script>
+  <script src="js/sizeHelper.js"></script>
+  <script src="js/native-player-slot.js"></script>
+
+  <script>
+    window.onFullScreenChanged = function (isFullScreen) {
+      const event = new CustomEvent('fullScreenChanged', { detail: isFullScreen });
+      window.dispatchEvent(event);
+    };
+
+    function toggleFullScreenWinForm() {
+      if (window.chrome?.webview?.hostObjects?.winFormHost) {
+        window.chrome.webview.hostObjects.winFormHost.ToggleFullScreenFromJs();
+      }
+    }
+
+    function exitFullScreenWinForm() {
+      if (window.chrome?.webview?.hostObjects?.winFormHost) {
+        window.chrome.webview.hostObjects.winFormHost.ExitFullScreenFromJs();
+      }
+    }
+
+    function getFullScreenState() {
+      return window.chrome?.webview?.hostObjects?.winFormHost?.IsFullScreen?.() || false;
+    }
+
+    // Global ESC and F11 key bindings
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'F11') {
+        e.preventDefault();
+        toggleFullScreenWinForm();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        exitFullScreenWinForm();
+      }
+    });
+
+    window.showContent = () => {
+      window.chrome?.webview?.postMessage("ShowContent");
+    };
+
+    window.hideContent = () => {
+      window.chrome?.webview?.postMessage("HideContent");
+
+    };
+
+    window.wasRefreshed = () => performance.navigation.type === 1;
+
+    window.stopPlayer = window.stopPlayer || function () { };
+
+    window.winIptv = window.winIptv || {};
+    window.winIptv.copyText = async function (text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text || "");
+        return;
+      }
+
+      const element = document.createElement("textarea");
+      element.value = text || "";
+      element.style.position = "fixed";
+      element.style.opacity = "0";
+      document.body.appendChild(element);
+      element.focus();
+      element.select();
+      document.execCommand("copy");
+      element.remove();
+    };
+
+  </script>
+
+</body>
+
+</html>

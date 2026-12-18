@@ -1,0 +1,151 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using WinIPTV.Components
+@using WinIPTV.Domain
+@inject IStringLocalizer<AppStrings> L
+
+<MudText Typo="Typo.h5" GutterBottom="true">@DisplayTitle</MudText>
+<MudForm @ref="_form" @bind-IsValid="@_success" @bind-Errors="@_errors">
+    <MudTextField @bind-Value="_model.FriendlyName"
+                  Label="@L["Registration_FriendlyName"]"
+                  Required="true" />
+    <MudSelect T="IptvServiceType"
+               @bind-Value="_model.ServiceType"
+               Label="@L["Registration_ServiceType"]"
+               Required="true">
+        <MudSelectItem Value="@IptvServiceType.Xtream">@L["Registration_XtreamApi"]</MudSelectItem>
+        <MudSelectItem Value="@IptvServiceType.M3uPlaylist">@L["Registration_M3uPlaylist"]</MudSelectItem>
+    </MudSelect>
+
+    @if (_model.ServiceType == IptvServiceType.Xtream)
+    {
+        <MudTextField @bind-Value="_model.Username"
+                      Label="@L["Registration_Username"]"
+                      Required="true" />
+        <MudTextField @bind-Value="_model.Password"
+                      Label="@L["Registration_Password"]"
+                      InputType="@_passwordInput"
+                      Adornment="Adornment.End"
+                      AdornmentIcon="@_passwordInputIcon"
+                      OnAdornmentClick="@PasswordButtonClick"
+                      AdornmentAriaLabel="@L["Registration_ShowPassword"]"
+                      Required="true" />
+    }
+
+    <MudTextField @bind-Value="_model.ServiceUrl"
+                  Label="@ServiceUrlLabel"
+                  Required="true" />
+
+    @if (_model.ServiceType == IptvServiceType.M3uPlaylist)
+    {
+        <MudTextField @bind-Value="_model.EpgSourceUrl"
+                      Label="@L["Registration_EpgUrl"]"
+                      HelperText="@L["Registration_OptionalEpgHelper"]" />
+    }
+
+	<MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-4">
+		<MudButton StartIcon="@Icons.Material.Filled.Login"
+				   Color="Color.Primary"
+				   Variant="Variant.Filled"
+				   Size="Size.Medium"
+				   Style="width: 220px; min-width: 220px; max-width: 220px; white-space: nowrap;"
+				   OnClick="HandleSubmitAsync">@DisplaySubmitText</MudButton>
+	</MudStack>
+</MudForm>
+
+@code {
+
+	private bool _success;
+	private string[] _errors = { };
+	private MudForm? _form;
+	InputType _passwordInput = InputType.Password;
+	string _passwordInputIcon = Icons.Material.Filled.VisibilityOff;
+	private bool _showPassword;
+	private IptvServiceAccount _model = new();
+	private IptvServiceAccount? _lastModel;
+	private bool _validationPending;
+	private string DisplayTitle =>
+		string.IsNullOrWhiteSpace(Title) ? L["Registration_RegisterIptvService"] : Title;
+	private string DisplaySubmitText =>
+		string.IsNullOrWhiteSpace(SubmitText) ? L["Common_Save"] : SubmitText;
+	private string ServiceUrlLabel =>
+		_model.ServiceType == IptvServiceType.M3uPlaylist
+			? L["Registration_PlaylistFileOrUrl"]
+			: L["Registration_ServiceUrl"];
+
+	[Parameter]
+	public IptvServiceAccount? Model { get; set; }
+
+	[Parameter]
+	public string Title { get; set; } = string.Empty;
+
+	[Parameter]
+	public string SubmitText { get; set; } = string.Empty;
+
+	[Parameter]
+	public EventCallback<IptvServiceAccount> OnSubmit { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (Model != null && !ReferenceEquals(Model, _lastModel))
+		{
+			_model = Model;
+			_lastModel = Model;
+			_success = IsComplete(_model);
+			_validationPending = _success;
+		}
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (!_validationPending || _form is null)
+		{
+			return;
+		}
+
+		_validationPending = false;
+		await _form.ValidateAsync();
+		_success = _form.IsValid;
+		await InvokeAsync(StateHasChanged);
+	}
+
+    void PasswordButtonClick()
+    {
+        @if (_showPassword)
+        {
+            _showPassword = false;
+            _passwordInputIcon = Icons.Material.Filled.VisibilityOff;
+            _passwordInput = InputType.Password;
+        }
+        else
+        {
+            _showPassword = true;
+            _passwordInputIcon = Icons.Material.Filled.Visibility;
+            _passwordInput = InputType.Text;
+        }
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        if (_form is not null)
+        {
+            await _form.ValidateAsync();
+
+            if (_form.IsValid)
+            {
+                await OnSubmit.InvokeAsync(_model);
+            }
+        }
+    }
+
+	private static bool IsComplete(IptvServiceAccount model) =>
+		!string.IsNullOrWhiteSpace(model.FriendlyName)
+		&& !string.IsNullOrWhiteSpace(model.ServiceUrl)
+		&& (model.ServiceType == IptvServiceType.M3uPlaylist
+			|| (!string.IsNullOrWhiteSpace(model.Username)
+				&& !string.IsNullOrWhiteSpace(model.Password)));
+}

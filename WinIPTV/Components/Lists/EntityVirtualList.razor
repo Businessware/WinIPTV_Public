@@ -1,0 +1,95 @@
+@using WinIPTV.Domain
+@using MudBlazor
+@using WinIPTV.Services
+
+@typeparam TEntity where TEntity : Entity
+@inherits WinIPTV.Components.Lists.EntityVirtualListBase<TEntity>
+
+<div class="@ContainerClass">
+	@if (ShowControlBox)
+	{
+		<ListControlBox @ref="ControlBox"
+						OnSearchUpdated="@OnSearchFilterUpdated"
+						OnShowSelection="@OnShowSelection"
+						SearchText="@SearchText"
+						Class="@ControlBoxClass" />
+	}
+
+	<MudPaper id="@ListElementId"
+			  Class="@ListContainerCssClass"
+			  Elevation="0"
+			  Outlined="true"
+			  tabindex="0"
+			  role="listbox"
+			  @onfocusin="HandleListFocusIn"
+			  @onfocusout="HandleListFocusOut"
+			  @onkeydown="HandleListKeyDown">
+		<MudList T="TEntity"
+				 @bind-SelectedValue="@SelectedItem"
+				 SelectionMode="@SelectionMode"
+				 Class="@ListClass">
+			<Virtualize @ref="VirtualizeComponent"
+						ItemsProvider="@LoadItems"
+						Context="item"
+						ItemSize="@ItemHeight">
+				<MudListItem Value="@item"
+							 @key="@GetItemKey(item)"
+							 Class="@GetItemCssClass(item)"
+							 Style="@GetItemStyle()"
+							 Dense="true"
+							 tabindex="-1"
+							 OnClick="@(() => SelectItemAsync(item))">
+					<div @key="@GetItemKey(item)" class="@GetItemFrameCssClass(item)">
+						@if (ItemTemplate is not null)
+						{
+							@ItemTemplate(item)
+						}
+					</div>
+				</MudListItem>
+			</Virtualize>
+		</MudList>
+	</MudPaper>
+</div>
+
+@code
+{
+	/// <summary>
+	/// The query source for this list. Must be provided by the consuming component.
+	/// </summary>
+	[Parameter] public Func<IQueryable<TEntity>>? QueryProvider { get; set; }
+
+	/// <summary>
+	/// Optional: push the selected item into the list (e.g. from AppState).
+	/// </summary>
+	[Parameter] public TEntity? SelectedValue { get; set; }
+
+	/// <summary>
+	/// Optional: two-way binding for selected item.
+	/// </summary>
+	[Parameter] public EventCallback<TEntity?> SelectedValueChanged { get; set; }
+
+	protected override void SyncFromExternalState()
+	{
+		// Keep internal selection aligned with external selection if provided
+		if (SelectedValue is not null && (SelectedItem is null || !IsSameItem(SelectedValue, SelectedItem)))
+		{
+			SelectedItem = SelectedValue;
+			SetFocusedItem(SelectedItem);
+		}
+	}
+
+	protected override IQueryable<TEntity> GetListItemQuery()
+		=> QueryProvider?.Invoke() ?? Enumerable.Empty<TEntity>().AsQueryable();
+
+	protected override async Task NotifySelectedItemChangedAsync()
+	{
+		// First: notify two-way binding (if used)
+		if (SelectedValueChanged.HasDelegate)
+		{
+			await SelectedValueChanged.InvokeAsync(SelectedItem);
+		}
+
+		// Then: notify existing callback (if used)
+		await base.NotifySelectedItemChangedAsync();
+	}
+}

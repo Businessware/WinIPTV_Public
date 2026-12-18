@@ -1,0 +1,43 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/Error"
+@using System.Diagnostics
+@using Microsoft.AspNetCore.Http
+@inject IStringLocalizer<AppStrings> L
+
+<PageTitle>@L["Error_Title"]</PageTitle>
+
+<h1 class="text-danger">@L["Error_Heading"]</h1>
+<h2 class="text-danger">@L["Error_RequestProcessing"]</h2>
+
+@if (ShowRequestId)
+{
+    <p>
+        <strong>@L["Error_RequestId"]</strong> <code>@RequestId</code>
+    </p>
+}
+
+<h3>@L["Error_DevelopmentMode"]</h3>
+<p>
+    @L["Error_DevelopmentModeDescription"]
+</p>
+<p>
+    <strong>@L["Error_DevelopmentWarning"]</strong>
+    @L["Error_DevelopmentSensitiveInfo"]
+    @L["Error_DevelopmentLocalDebugging"]
+</p>
+
+@code{
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    private string? RequestId { get; set; }
+    private bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+
+    protected override void OnInitialized() =>
+        RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

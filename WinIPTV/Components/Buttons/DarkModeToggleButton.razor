@@ -1,0 +1,92 @@
+@using WinIPTV.Services
+@using WinIPTV.Domain
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@inject AppState AppState
+@inject IJSRuntime JS
+@inject IStringLocalizer<AppStrings> L
+@implements IDisposable
+
+<MudTooltip Text="@_tooltip">
+    <MudIconButton Icon="@_currentIcon"
+                   OnClick="ToggleTheme"
+                   Size="Size.Medium"
+				   Color="Color.Inherit"
+				   Disabled="@_isDisabled" />
+</MudTooltip>
+
+@code {
+
+	[Parameter]
+	public bool IsDarkMode { get; set; }
+
+	[Parameter]
+	public AppAppearanceMode AppearanceMode { get; set; }
+
+	[Parameter]
+	public EventCallback<bool> OnToggle { get; set; }
+
+	private bool _isDarkModeInternal;
+	private AppAppearanceMode _appearanceModeInternal;
+
+	private string _currentIcon =>
+		_appearanceModeInternal == AppAppearanceMode.System
+			? Icons.Material.Rounded.AutoMode
+			: _isDarkModeInternal ? Icons.Material.Rounded.DarkMode : Icons.Material.Outlined.LightMode;
+	private string _tooltip =>
+		_appearanceModeInternal == AppAppearanceMode.System
+			? L["Shell_FollowingWindowsTheme", _isDarkModeInternal ? L["Theme_Dark"] : L["Theme_Light"]]
+			: _isDarkModeInternal ? L["Shell_SetLightMode"] : L["Shell_SetDarkMode"];
+	private bool _isAuthenticated;
+	private bool _isAuthenticationCompleted;
+	private bool _isDisabled =>
+		AppState.IsBusy
+		|| !_isAuthenticated
+		|| !_isAuthenticationCompleted
+		|| _appearanceModeInternal == AppAppearanceMode.System;
+
+	protected override void OnInitialized()
+	{
+		AppState.UserAuthenticationCompleted += OnUserAuthenticationCompleted;
+		AppState.UserAuthenticationChanged += OnUserAuthenticationChanged;
+	}
+
+	public void Dispose()
+	{
+		AppState.UserAuthenticationCompleted -= OnUserAuthenticationCompleted;
+		AppState.UserAuthenticationChanged -= OnUserAuthenticationChanged;
+	}
+
+	protected override void OnParametersSet()
+	{
+		_isDarkModeInternal = IsDarkMode;
+		_appearanceModeInternal = AppearanceMode;
+		_isAuthenticated = AppState.IsUserAuthenticated;
+		_isAuthenticationCompleted = AppState.AuthenticationCompleted;
+	}
+
+    private async Task ToggleTheme()
+    {
+        _isDarkModeInternal = !_isDarkModeInternal;
+		_appearanceModeInternal =
+			_isDarkModeInternal ? AppAppearanceMode.Dark : AppAppearanceMode.Light;
+        await OnToggle.InvokeAsync(_isDarkModeInternal);
+
+		await InvokeAsync(StateHasChanged);
+    }
+
+	private void OnUserAuthenticationChanged()
+	{
+		_isAuthenticated = AppState.IsUserAuthenticated;
+	}
+
+	private void OnUserAuthenticationCompleted()
+	{
+		_isAuthenticationCompleted = AppState.AuthenticationCompleted;
+	}
+}
+

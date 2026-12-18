@@ -1,0 +1,73 @@
+@inject IStringLocalizer<AppStrings> L
+
+<div class="search-box" style="width: 100%; height: 46px; overflow: hidden">
+	<MudTextField @bind-Value="SearchText"
+				  Typo="Typo.subtitle2"
+				  Placeholder="@L["Search_EnterSearchText"]"
+				  Immediate="true"
+				  Margin="Margin.Dense"
+				  Variant="Variant.Outlined"
+				  Adornment="Adornment.Start"
+				  AdornmentIcon="@Icons.Material.Filled.Search"
+				  AdornmentColor="Color.Default"
+				  OnKeyDown="@HandleKeyDown"
+				  Class="search-text-field mt-1 mb-2" />
+
+	@if (!string.IsNullOrEmpty(SearchText))
+	{
+		<MudIconButton Icon="@Icons.Material.Filled.Close"
+					   Color="Color.Default"
+					   Size="Size.Small"
+					   OnClick="ClearSearch"
+					   Class="clear-icon-button" />
+	}
+</div>
+
+<style>
+	.search-text-field {
+		position: relative;
+	}
+
+	.clear-icon-button {
+		position: relative;
+		top: -38px;
+		left: calc(100% - 34px);
+		z-index: 2;
+		padding: 0;
+		height: 24px;
+	}
+</style>
+
+@code {
+
+	[Parameter]
+	public string? Class { get; set; }
+
+	[Parameter]
+	public EventCallback<string?> OnSearch { get; set; }
+
+	[Parameter]
+	public string? SearchText { get; set; }
+
+	private async Task HandleKeyDown(KeyboardEventArgs e)
+	{
+		if (e.Key == "Enter")
+		{
+			await SubmitSearch();
+		}
+	}
+
+	private async Task SubmitSearch()
+	{
+		if (OnSearch.HasDelegate)
+		{
+			await OnSearch.InvokeAsync(SearchText);
+		}
+	}
+
+	private async Task ClearSearch()
+	{
+		SearchText = null;
+		await SubmitSearch();
+	}
+}

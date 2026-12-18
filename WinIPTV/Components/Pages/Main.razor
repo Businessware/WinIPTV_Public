@@ -1,0 +1,981 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@using System.Text
+@using WinIPTV.Components.Forms
+@using WinIPTV.Components.Wait
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@implements IDisposable
+@inject AppState AppState
+@inject AppDataManager AppDataManager
+@inject IEpgCacheService EpgCacheService
+@inject IptvServiceAccountManager ServiceAccountManager
+@inject ICrudRepository<IptvServiceAccount> ServiceAccounts
+@inject IXtreamPlaylistExportService PlaylistExportService
+@inject ISnackbar SnackbarService
+@inject IDialogService DialogService
+@inject IStringLocalizer<AppStrings> L
+
+<MudSnackbarProvider />
+
+<div class="home-master-detail">
+	<MudStack Spacing="3" Class="home-master-detail-shell">
+		<MudPaper Class="home-master-panel pa-3" Outlined="true" Elevation="0">
+			<MudStack Row="true" AlignItems="AlignItems.Center" Class="home-master-header">
+				<MudText Typo="Typo.h6">@L["Common_IPTVServices"]</MudText>
+				<MudSpacer />
+				<MudButton StartIcon="@Icons.Material.Filled.Add"
+						   Color="Color.Primary"
+						   Variant="Variant.Filled"
+						   Size="Size.Small"
+						   OnClick="StartAdd">@L["Common_AddService"]</MudButton>
+			</MudStack>
+			<div class="home-master-scroll">
+				<MudStack Spacing="2" Class="home-master-list" role="listbox">
+					@if (_editingAccount is { Id: 0 })
+					{
+						<div class="home-service-editor">
+							<RegistrationForm @key="_editingAccount"
+											  Model="@_editingAccount"
+											  Title="@AddIptvServiceText"
+											  SubmitText="@SaveAndConnectText"
+											  OnSubmit="SaveServiceAsync" />
+						</div>
+					}
+
+					@if (_accounts.Count == 0)
+					{
+						<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+							@L["Home_NoIptvServices"]
+						</MudAlert>
+					}
+					else
+					{
+						@foreach (var account in _accounts)
+						{
+							<div class="@GetServiceItemClass(account)"
+								 @onclick="@(() => SelectServiceAsync(account))"
+								 aria-selected="@IsSelectedService(account)"
+								 role="option">
+								<MudIcon Icon="@GetServiceIcon(account)"
+										 Color="@(IsSelectedService(account) ? Color.Primary : Color.Default)" />
+								<span class="home-service-copy">
+									<span class="home-service-name">@account.FriendlyName</span>
+									<span class="home-service-meta">@GetServiceMeta(account)</span>
+								</span>
+								<MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@GetServiceTypeLabel(account)</MudChip>
+								@if (!string.IsNullOrEmpty(GetServiceExpiryText(account)))
+								{
+									<MudChip T="string"
+											 Size="Size.Small"
+											 Color="@GetServiceExpiryColor(account)"
+											 Variant="Variant.Filled">@GetServiceExpiryText(account)</MudChip>
+								}
+								@if (account.IsActive)
+								{
+									<MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">@L["Common_Active"]</MudChip>
+								}
+								<span class="home-service-actions" @onclick:stopPropagation="true">
+									<MudTooltip Text="@L["Home_EditServiceTooltip"]">
+										<MudIconButton Icon="@Icons.Material.Filled.Edit"
+													   Size="Size.Small"
+													   Variant="Variant.Text"
+													   OnClick="@(() => StartEdit(account))"
+													   aria-label="@L["Home_EditServiceTooltip"]" />
+									</MudTooltip>
+									@if (!account.IsActive)
+									{
+										<MudTooltip Text="@L["Home_SetActiveTooltip"]">
+											<MudIconButton Icon="@Icons.Material.Filled.SwitchAccount"
+														   Color="Color.Primary"
+														   Size="Size.Small"
+														   Variant="Variant.Text"
+														   Disabled="@_isSelectingService"
+														   OnClick="@(() => SelectServiceAsync(account))"
+														   aria-label="@L["Home_SetActiveServiceAria"]" />
+										</MudTooltip>
+									}
+									<MudTooltip Text="@L["Home_DeleteServiceTooltip"]">
+										<MudIconButton Icon="@Icons.Material.Filled.Delete"
+													   Color="Color.Error"
+													   Size="Size.Small"
+													   Variant="Variant.Text"
+													   OnClick="@(() => DeleteServiceAsync(account))"
+													   aria-label="@L["Home_DeleteServiceTooltip"]" />
+									</MudTooltip>
+								</span>
+							</div>
+
+							@if (_editingAccount?.Id == account.Id)
+							{
+								<div class="home-service-editor">
+									<RegistrationForm @key="_editingAccount"
+													  Model="@_editingAccount"
+													  Title="@EditIptvServiceText"
+													  SubmitText="@SaveAndConnectText"
+													  OnSubmit="SaveServiceAsync" />
+								</div>
+							}
+						}
+					}
+				</MudStack>
+			</div>
+		</MudPaper>
+
+		<MudPaper Class="home-detail-panel pa-3" Outlined="true" Elevation="0">
+			@if (SelectedService is null)
+			{
+				<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+					@L["Home_SelectIptvService"]
+				</MudAlert>
+			}
+			else
+			{
+				<MudStack Spacing="2" Class="home-detail-list">
+					@foreach (var item in GetDetailItems())
+					{
+						<div class="@GetDetailItemClass(item)"
+							 role="button"
+							 tabindex="@(CanShow(item) ? "0" : "-1")"
+							 @onclick="@(() => ShowDetailItem(item))"
+							 @onkeydown="@((KeyboardEventArgs args) => ShowDetailItemFromKeyboard(args, item))">
+							<MudIcon Icon="@item.Icon" Color="@item.Color" />
+							<span class="home-detail-copy">
+								<span class="home-detail-title">
+									<span class="home-detail-label">@item.Label</span>
+									@if (!string.IsNullOrEmpty(GetDetailStatus(item)))
+									{
+										<MudChip T="string"
+												 Size="Size.Small"
+												 Color="@GetBadgeColor(item.LastRefreshed)"
+												 Variant="Variant.Filled">@GetDetailStatus(item)</MudChip>
+									}
+								</span>
+								@if (!string.IsNullOrWhiteSpace(GetDetailProgressText(item)))
+								{
+									<span class="home-detail-meta">@GetDetailProgressText(item)</span>
+								}
+							</span>
+							<MudSpacer />
+							@if (IsBusy(item))
+							{
+								<MudProgressCircular Indeterminate="true"
+													 Size="Size.Small"
+													 Color="@item.Color"
+													 Class="home-detail-progress" />
+							}
+							<span class="home-detail-actions" @onclick:stopPropagation="true">
+								<MudButton Variant="Variant.Filled"
+										   Color="@item.Color"
+										   Size="Size.Small"
+										   StartIcon="@Icons.Material.Filled.Visibility"
+										   Disabled="@(!CanShow(item) || IsAnyDetailBusy)"
+										   OnClick="@(() => ShowDetailItem(item))">@L["Common_Show"]</MudButton>
+								<MudButton Variant="Variant.Filled"
+										   Color="@item.Color"
+										   Size="Size.Small"
+										   StartIcon="@Icons.Material.Filled.Refresh"
+										   OnClick="@(() => RefreshDetailItemAsync(item))"
+										   Disabled="@IsAnyDetailBusy">@L["Common_Update"]</MudButton>
+								@if (CanUpdateEpisodes(item))
+								{
+									<MudButton Variant="Variant.Filled"
+											   Color="@item.Color"
+											   Size="Size.Small"
+											   StartIcon="@Icons.Material.Filled.CloudSync"
+											   OnClick="@(() => RefreshEpisodeCatalogAsync(item))"
+											   Disabled="@IsAnyDetailBusy">Update Episodes</MudButton>
+								}
+								@if (CanExport(item))
+								{
+									<MudButton Variant="Variant.Filled"
+											   Color="@item.Color"
+											   Size="Size.Small"
+											   StartIcon="@Icons.Material.Filled.Download"
+											   OnClick="@(() => ExportDetailItemAsync(item))"
+											   Disabled="@IsAnyDetailBusy">Export</MudButton>
+								}
+							</span>
+						</div>
+					}
+				</MudStack>
+			}
+		</MudPaper>
+	</MudStack>
+</div>
+
+<style>
+	.home-master-detail {
+		height: 100%;
+		min-height: 420px;
+		overflow: hidden;
+	}
+
+	.home-master-detail-shell {
+		height: 100%;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.home-master-panel {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 auto;
+		min-height: 160px;
+		overflow: hidden;
+	}
+
+	.home-master-header {
+		flex: 0 0 auto;
+		padding-bottom: 12px;
+	}
+
+	.home-master-scroll {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-x: hidden;
+		overflow-y: auto;
+		padding-right: 4px;
+	}
+
+	.home-master-list {
+		min-height: 0;
+	}
+
+	.home-service-editor {
+		border: 1px solid var(--mud-palette-lines-default);
+		border-radius: 8px;
+		padding: 16px;
+	}
+
+	.home-service-item {
+		align-items: center;
+		background: transparent;
+		border: 1px solid var(--mud-palette-lines-default);
+		border-radius: 8px;
+		color: var(--mud-palette-text-primary);
+		cursor: pointer;
+		display: flex;
+		gap: 12px;
+		min-height: 64px;
+		padding: 10px 12px;
+		text-align: left;
+		transition: background-color 0.16s ease, border-color 0.16s ease;
+		width: 100%;
+	}
+
+	.home-service-item:hover,
+	.home-service-item:focus-visible {
+		background: var(--mud-palette-action-default-hover);
+		outline: none;
+	}
+
+	.home-service-item.selected {
+		background: var(--mud-palette-primary-hover);
+		border-color: var(--mud-palette-primary);
+	}
+
+	.home-service-item.selecting {
+		cursor: progress;
+		opacity: 0.72;
+	}
+
+	.home-service-actions {
+		align-items: center;
+		display: flex;
+		flex: 0 0 auto;
+		gap: 4px;
+	}
+
+	.home-service-copy,
+	.home-detail-copy {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.home-service-name,
+	.home-detail-label {
+		font-size: 1rem;
+		font-weight: 600;
+		line-height: 1.25;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.home-detail-title {
+		align-items: center;
+		display: flex;
+		gap: 10px;
+		min-width: 0;
+	}
+
+	.home-service-meta,
+	.home-detail-meta {
+		color: var(--mud-palette-text-secondary);
+		font-size: 0.78rem;
+		line-height: 1.3;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.home-detail-panel {
+		flex: 0 0 auto;
+		overflow: hidden;
+	}
+
+	.home-detail-list {
+		overflow: hidden;
+	}
+
+	.home-detail-item {
+		align-items: center;
+		border: 1px solid var(--mud-palette-lines-default);
+		border-radius: 8px;
+		display: flex;
+		gap: 12px;
+		min-height: 72px;
+		padding: 12px;
+		transition: background-color 0.16s ease, border-color 0.16s ease;
+	}
+
+	.home-detail-item.can-show {
+		cursor: pointer;
+	}
+
+	.home-detail-item:hover,
+	.home-detail-item:focus-visible {
+		background: var(--mud-palette-action-default-hover);
+		border-color: var(--mud-palette-primary);
+		outline: none;
+	}
+
+	.home-detail-progress {
+		margin-right: 8px;
+	}
+
+	.home-detail-actions {
+		align-items: center;
+		display: flex;
+		flex: 0 0 auto;
+		gap: 8px;
+	}
+</style>
+
+@code {
+
+	private List<IptvServiceAccount> _accounts = [];
+	private IptvServiceAccount? _editingAccount;
+	private bool _isSelectingService;
+	private string? _refreshingItemKey;
+	private string? _exportingItemKey;
+	private string? _episodeCatalogItemKey;
+	private string? _episodeCatalogProgressText;
+	private string AddIptvServiceText => L["Home_AddIptvService"];
+	private string EditIptvServiceText => L["Home_EditIptvService"];
+	private string SaveAndConnectText => L["Common_SaveAndConnect"];
+
+	private IptvServiceAccount? SelectedService => AppState.CurrentService;
+
+	protected override async Task OnInitializedAsync()
+	{
+		AppState.CurrentServiceChanged += OnCurrentServiceChanged;
+		await LoadServicesAsync();
+	}
+
+	private async Task LoadServicesAsync()
+	{
+		_accounts = await ServiceAccountManager.GetAccountsAsync();
+	}
+
+	private void StartAdd()
+	{
+		_editingAccount = new IptvServiceAccount();
+	}
+
+	private void StartEdit(IptvServiceAccount account)
+	{
+		_editingAccount = Copy(account);
+	}
+
+	private async Task SaveServiceAsync(IptvServiceAccount account)
+	{
+		await ServiceAccountManager.SaveAsync(account);
+		var result = await ServiceAccountManager.ActivateAsync(account.Id);
+		await LoadServicesAsync();
+
+		if (result.Success)
+		{
+			_editingAccount = null;
+			SnackbarService.Add(L["Home_ConnectedToService", account.FriendlyName], Severity.Success);
+		}
+		else
+		{
+			_editingAccount = Copy(account);
+			SnackbarService.Add(L["Home_FailedToConnectToService", account.FriendlyName], Severity.Error);
+		}
+	}
+
+	private async Task DeleteServiceAsync(IptvServiceAccount account)
+	{
+		if (!await ConfirmDeleteAsync(account))
+		{
+			return;
+		}
+
+		await ServiceAccountManager.DeleteAsync(account.Id);
+		await LoadServicesAsync();
+		_editingAccount = null;
+		SnackbarService.Add(L["Home_IptvServiceDeleted"], Severity.Success);
+	}
+
+	private async Task<bool> ConfirmDeleteAsync(IptvServiceAccount account)
+	{
+		var confirmed = await DialogService.ShowMessageBoxAsync(
+			new MessageBoxOptions
+			{
+				Title = L["Home_DeleteIptvService"],
+				Message = L["Home_DeleteServiceConfirmation", account.FriendlyName],
+				YesText = L["Common_Delete"],
+				NoText = L["Common_Cancel"]
+			},
+			new DialogOptions
+			{
+				BackdropClick = false,
+				CloseButton = true,
+				CloseOnEscapeKey = true,
+				FullWidth = true,
+				MaxWidth = MaxWidth.Small
+			});
+
+		return confirmed == true;
+	}
+
+	private async Task SelectServiceAsync(IptvServiceAccount account)
+	{
+		if (_isSelectingService || IsSelectedService(account))
+		{
+			return;
+		}
+
+		_isSelectingService = true;
+		AppState.SetBusyStatus(new(isBusy: true, component: this, L["Home_ConnectingToService", account.FriendlyName], showAnnotations: false));
+		try
+		{
+			var result = await ServiceAccountManager.ActivateAsync(account.Id);
+			await LoadServicesAsync();
+
+			SnackbarService.Add(
+				result.Success
+					? L["Home_ConnectedToService", account.FriendlyName]
+					: L["Home_FailedToConnectToService", account.FriendlyName],
+				result.Success ? Severity.Success : Severity.Error);
+		}
+		finally
+		{
+			_isSelectingService = false;
+			AppState.SetBusyStatus(BusyStatus.Reset(this));
+		}
+	}
+
+	private IEnumerable<DetailListItem> GetDetailItems()
+	{
+		if (SelectedService?.ServiceType == IptvServiceType.M3uPlaylist)
+		{
+			yield return new(
+				"playlist",
+				L["Home_Playlist"],
+				Icons.Material.Filled.List,
+				Color.Primary,
+				"/live",
+				SelectedService.LastLiveRefresh,
+				RefreshLiveData);
+			yield break;
+		}
+
+		yield return new(
+			"live",
+			L["Common_Live"],
+			Icons.Material.Filled.LiveTv,
+			Color.Primary,
+			"/live",
+			SelectedService?.LastLiveRefresh,
+			RefreshLiveData,
+			XtreamPlaylistExportKind.Live);
+		yield return new(
+			"movies",
+			L["Common_Movies"],
+			Icons.Material.Filled.Movie,
+			Color.Secondary,
+			"/movies",
+			AppState.Preferences?.LastVodRefresh,
+			RefreshMovies,
+			XtreamPlaylistExportKind.Movies);
+		yield return new(
+			"series",
+			L["Common_Series"],
+			Icons.Material.Filled.Tv,
+			Color.Tertiary,
+			"/series",
+			AppState.Preferences?.LastSeriesRefresh,
+			RefreshSeries,
+			XtreamPlaylistExportKind.SeriesEpisodes);
+	}
+
+	private async Task RefreshDetailItemAsync(DetailListItem item)
+	{
+		if (IsAnyDetailBusy)
+		{
+			return;
+		}
+
+		_refreshingItemKey = item.Key;
+		StateHasChanged();
+		try
+		{
+			await item.Refresh();
+			await LoadServicesAsync();
+		}
+		catch (Exception ex)
+		{
+			SnackbarService.Add(ex.Message, Severity.Error);
+		}
+		finally
+		{
+			AppState.SetBusyStatus(BusyStatus.Reset(this));
+			_refreshingItemKey = null;
+			await InvokeAsync(StateHasChanged);
+		}
+	}
+
+	private async Task RefreshLiveData()
+	{
+		AppState.SetBusyStatus(new(isBusy: true, component: this, null, showAnnotations: false));
+		SnackbarService.Add(L["Home_RetrievingLiveStreamData"], Severity.Info);
+
+		IOperationResult result = await AppDataManager.UpdateLiveData();
+
+		if (result.Success)
+		{
+			if (AppState.CurrentService is not null)
+			{
+				AppState.CurrentService.LastLiveRefresh = DateTime.Now;
+				await ServiceAccounts.ReplaceAsync(AppState.CurrentService);
+			}
+			if (AppState.CurrentService?.ServiceType == IptvServiceType.Xtream)
+			{
+				await EpgCacheService.StartAsync();
+			}
+			else if (AppState.CurrentService?.ServiceType == IptvServiceType.M3uPlaylist
+				&& !string.IsNullOrWhiteSpace(AppState.CurrentService.EpgSourceUrl))
+			{
+				var epgResult = await EpgCacheService.RefreshAsync();
+				if (!epgResult.Success)
+				{
+					SnackbarService.Add(L["Home_LiveChannelsLoadedEpgFailed"], Severity.Warning);
+				}
+			}
+			SnackbarService.Add(L["Home_RetrievedLiveStreamData"], Severity.Success);
+		}
+		else
+		{
+			if (result.Failure)
+			{
+				SnackbarService.Add(result.ResultMessage, Severity.Error);
+			}
+			else
+			{
+				SnackbarService.Add(L["Home_FailedToRetrieveLiveStreamData"], Severity.Error);
+			}
+		}
+
+		AppState.SetBusyStatus(BusyStatus.Reset(this));
+	}
+
+	private async Task RefreshMovies()
+	{
+		AppState.SetBusyStatus(new(isBusy: true, component: this, null, showAnnotations: false));
+		SnackbarService.Add(L["Home_RetrievingMovieStreamData"], Severity.Info);
+
+		IOperationResult result = await AppDataManager.UpdateVodData();
+
+		if (result.Success)
+		{
+			AppState.Preferences!.LastVodRefresh = DateTime.Now;
+			await AppState.SavePreferencesAsync();
+			SnackbarService.Add(L["Home_RetrievedMovieStreamData"], Severity.Success);
+		}
+		else
+		{
+			if (result.Failure)
+			{
+				SnackbarService.Add(result.ResultMessage, Severity.Error);
+			}
+			else
+			{
+				SnackbarService.Add(L["Home_FailedToRetrieveMovieStreamData"], Severity.Error);
+			}
+		}
+
+		AppState.SetBusyStatus(BusyStatus.Reset(this));
+	}
+
+	private async Task RefreshSeries()
+	{
+		AppState.SetBusyStatus(new(isBusy: true, component: this, null, showAnnotations: false));
+		SnackbarService.Add(L["Home_RetrievingSeriesStreamData"], Severity.Info);
+
+		IOperationResult result = await AppDataManager.UpdateSeriesData();
+
+		if (result.Success)
+		{
+			AppState.Preferences!.LastSeriesRefresh = DateTime.Now;
+			await AppState.SavePreferencesAsync();
+			SnackbarService.Add(L["Home_RetrievedSeriesStreamData"], Severity.Success);
+		}
+		else
+		{
+			if (result.Failure)
+			{
+				SnackbarService.Add(result.ResultMessage, Severity.Error);
+			}
+			else
+			{
+				SnackbarService.Add(L["Home_FailedToRetrieveSeriesStreamData"], Severity.Error);
+			}
+		}
+
+		AppState.SetBusyStatus(BusyStatus.Reset(this));
+	}
+
+	private bool CanShow(DetailListItem item) => item.NavigateTo is not null;
+
+	private bool CanExport(DetailListItem item) =>
+		SelectedService?.ServiceType == IptvServiceType.Xtream
+		&& item.ExportKind is not null;
+
+	private bool CanUpdateEpisodes(DetailListItem item) =>
+		SelectedService?.ServiceType == IptvServiceType.Xtream
+		&& item.ExportKind == XtreamPlaylistExportKind.SeriesEpisodes;
+
+	private string GetDetailItemClass(DetailListItem item) =>
+		CanShow(item) ? "home-detail-item can-show" : "home-detail-item";
+
+	private void ShowDetailItem(DetailListItem item)
+	{
+		if (item.NavigateTo is not null)
+		{
+			AppState.NavigateTo(item.NavigateTo);
+		}
+	}
+
+	private void ShowDetailItemFromKeyboard(KeyboardEventArgs args, DetailListItem item)
+	{
+		if (args.Key is "Enter" or " ")
+		{
+			ShowDetailItem(item);
+		}
+	}
+
+	private void OnCurrentServiceChanged()
+	{
+		InvokeAsync(async () =>
+		{
+			await LoadServicesAsync();
+			StateHasChanged();
+		});
+	}
+
+	public void Dispose()
+	{
+		AppState.CurrentServiceChanged -= OnCurrentServiceChanged;
+	}
+
+	private bool IsRefreshing(DetailListItem item) => _refreshingItemKey == item.Key;
+
+	private bool IsExporting => _exportingItemKey is not null;
+
+	private bool IsRefreshingAny => _refreshingItemKey is not null;
+
+	private bool IsEpisodeCatalogUpdating => _episodeCatalogItemKey is not null;
+
+	private bool IsAnyDetailBusy => IsExporting || IsRefreshingAny || IsEpisodeCatalogUpdating;
+
+	private bool IsBusy(DetailListItem item) =>
+		IsRefreshing(item) || _exportingItemKey == item.Key || _episodeCatalogItemKey == item.Key;
+
+	private string? GetDetailProgressText(DetailListItem item) =>
+		_episodeCatalogItemKey == item.Key
+			? _episodeCatalogProgressText
+			: null;
+
+	private async Task RefreshEpisodeCatalogAsync(DetailListItem item)
+	{
+		if (SelectedService is null || !CanUpdateEpisodes(item) || IsAnyDetailBusy)
+		{
+			return;
+		}
+
+		_episodeCatalogItemKey = item.Key;
+		_episodeCatalogProgressText = "Preparing episode catalog refresh...";
+		StateHasChanged();
+
+		var progress = new Progress<SeriesEpisodeCatalogProgress>(value =>
+		{
+			_episodeCatalogProgressText =
+				$"Episodes: {value.CompletedSeriesCount}/{value.TotalSeriesCount} series, {value.EpisodeCount:N0} episodes"
+				+ (value.FailedSeriesCount > 0 ? $", {value.FailedSeriesCount} skipped" : string.Empty);
+			_ = InvokeAsync(StateHasChanged);
+		});
+
+		try
+		{
+			AppState.SetBusyStatus(new(isBusy: true, component: this, "Updating series episode catalog...", showAnnotations: false));
+			SnackbarService.Add("Updating series episode catalog...", Severity.Info);
+			var result = await PlaylistExportService.RefreshSeriesEpisodeCatalogAsync(SelectedService, progress);
+			if (result.Success && result.Value is not null)
+			{
+				var skipped = result.Value.FailedSeriesCount > 0
+					? $" ({result.Value.FailedSeriesCount} series skipped)"
+					: string.Empty;
+				SnackbarService.Add(
+					$"Updated {result.Value.EpisodeCount:N0} series episodes{skipped}.",
+					result.Value.FailedSeriesCount > 0 ? Severity.Warning : Severity.Success);
+			}
+			else
+			{
+				SnackbarService.Add(result.ResultMessage, Severity.Error);
+			}
+		}
+		catch (Exception ex)
+		{
+			SnackbarService.Add(ex.Message, Severity.Error);
+		}
+		finally
+		{
+			AppState.SetBusyStatus(BusyStatus.Reset(this));
+			_episodeCatalogItemKey = null;
+			_episodeCatalogProgressText = null;
+			await InvokeAsync(StateHasChanged);
+		}
+	}
+
+	private async Task ExportDetailItemAsync(DetailListItem item)
+	{
+		if (SelectedService is null || item.ExportKind is not { } kind || IsAnyDetailBusy)
+		{
+			return;
+		}
+
+		_exportingItemKey = item.Key;
+		StateHasChanged();
+		try
+		{
+			var filePath = GetExportFilePath(SelectedService, kind);
+			SnackbarService.Add($"Exporting {GetExportLabel(kind).ToLowerInvariant()} playlist...", Severity.Info);
+			var result = await PlaylistExportService.ExportAsync(SelectedService, kind, filePath);
+			if (result.Success && result.Value is not null)
+			{
+				var warning = result.Value.FailedSeriesCount > 0
+					? $" ({result.Value.FailedSeriesCount} series skipped)"
+					: string.Empty;
+				SnackbarService.Add(
+					$"Exported {result.Value.ItemCount} {GetExportLabel(kind).ToLowerInvariant()} items{warning} to {result.Value.FilePath}.",
+					result.Value.FailedSeriesCount > 0 ? Severity.Warning : Severity.Success);
+			}
+			else
+			{
+				SnackbarService.Add(result.ResultMessage, Severity.Error);
+			}
+		}
+		catch (Exception ex)
+		{
+			SnackbarService.Add(ex.Message, Severity.Error);
+		}
+		finally
+		{
+			_exportingItemKey = null;
+			await InvokeAsync(StateHasChanged);
+		}
+	}
+
+	private static string GetExportFilePath(IptvServiceAccount account, XtreamPlaylistExportKind kind)
+	{
+		var downloadsPath = Path.Combine(
+			Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+			"Downloads",
+			"WinIPTV");
+		Directory.CreateDirectory(downloadsPath);
+
+		var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+		return Path.Combine(
+			downloadsPath,
+			$"{SanitizeFileName(account.FriendlyName)}-{GetExportFileNamePart(kind)}-{timestamp}.m3u8");
+	}
+
+	private static string GetExportFileNamePart(XtreamPlaylistExportKind kind) =>
+		kind switch
+		{
+			XtreamPlaylistExportKind.Live => "live",
+			XtreamPlaylistExportKind.Movies => "movies",
+			XtreamPlaylistExportKind.SeriesEpisodes => "series-episodes",
+			_ => "playlist"
+		};
+
+	private static string GetExportLabel(XtreamPlaylistExportKind kind) =>
+		kind switch
+		{
+			XtreamPlaylistExportKind.Live => "Live",
+			XtreamPlaylistExportKind.Movies => "Movies",
+			XtreamPlaylistExportKind.SeriesEpisodes => "Series Episodes",
+			_ => "Playlist"
+		};
+
+	private static string SanitizeFileName(string value)
+	{
+		var invalid = Path.GetInvalidFileNameChars();
+		var sanitized = new string(value
+			.Select(character => invalid.Contains(character) ? '-' : character)
+			.ToArray());
+
+		return string.IsNullOrWhiteSpace(sanitized)
+			? "xtream"
+			: sanitized.Trim();
+	}
+
+	private bool IsSelectedService(IptvServiceAccount account) => SelectedService?.Id == account.Id;
+
+	private string GetServiceItemClass(IptvServiceAccount account) =>
+		(IsSelectedService(account) ? "home-service-item selected" : "home-service-item")
+			+ (_isSelectingService ? " selecting" : string.Empty);
+
+	private static string GetServiceIcon(IptvServiceAccount account) =>
+		account.ServiceType == IptvServiceType.M3uPlaylist
+			? Icons.Material.Filled.List
+			: Icons.Material.Filled.LiveTv;
+
+	private static string GetServiceTypeLabel(IptvServiceAccount account) =>
+		account.ServiceType == IptvServiceType.M3uPlaylist ? "M3U" : "Xtream";
+
+	private string GetServiceExpiryText(IptvServiceAccount account)
+	{
+		if (account.ServiceType != IptvServiceType.Xtream
+			|| account.SubscriptionExpiryDate is not { } expiryDate)
+		{
+			return string.Empty;
+		}
+
+		return L["Home_ServiceExpires", expiryDate];
+	}
+
+	private static Color GetServiceExpiryColor(IptvServiceAccount account) =>
+		account.SubscriptionExpiryDate > DateTime.Now ? Color.Success : Color.Error;
+
+	private static IptvServiceAccount Copy(IptvServiceAccount account) =>
+		new()
+		{
+			Id = account.Id,
+			FriendlyName = account.FriendlyName,
+			Username = account.Username,
+			Password = account.Password,
+			ServiceUrl = account.ServiceUrl,
+			ServiceType = account.ServiceType,
+			EpgSourceUrl = account.EpgSourceUrl,
+			EpgOffsetMinutes = account.EpgOffsetMinutes,
+			IsActive = account.IsActive,
+			CreatedAtUtc = account.CreatedAtUtc,
+			LastAuthenticatedAtUtc = account.LastAuthenticatedAtUtc,
+			SubscriptionExpiryDate = account.SubscriptionExpiryDate,
+			LastLiveRefresh = account.LastLiveRefresh
+		};
+
+	private string GetServiceMeta(IptvServiceAccount account)
+	{
+		var type = GetServiceTypeLabel(account);
+		return account.LastAuthenticatedAtUtc is null
+			? type
+			: $"{type} | {L["Home_LastConnectedAgo", FormatElapsedWithAgo(DateTime.UtcNow - account.LastAuthenticatedAtUtc.Value)]}";
+	}
+
+	private string GetDetailStatus(DetailListItem item) =>
+		item.LastRefreshed is null
+			? string.Empty
+			: FormatUpdatedAt(DateTime.Now - item.LastRefreshed.Value);
+
+	private string FormatUpdatedAt(TimeSpan elapsed)
+	{
+		return L["Home_UpdatedAgo", FormatElapsedWithAgo(elapsed)];
+	}
+
+	private string FormatElapsedWithAgo(TimeSpan elapsed)
+	{
+		var display = FormatElapsed(elapsed);
+		return display == L["Time_Now"] ? display : L["Time_Ago", display];
+	}
+
+	private string GetElapsedDisplay(DateTime? lastRefreshed) =>
+		lastRefreshed is null
+			? ""
+			: FormatElapsed(DateTime.Now - lastRefreshed.Value);
+
+	private static Color GetBadgeColor(DateTime? lastRefreshed) =>
+		lastRefreshed is null
+			? Color.Default
+			: GetFreshnessColor(DateTime.Now - lastRefreshed.Value);
+
+	private static Color GetFreshnessColor(TimeSpan elapsed) =>
+		elapsed.TotalMinutes switch
+		{
+			<= 1440 => Color.Success,
+			<= 2880 => Color.Warning,
+			_ => Color.Error
+		};
+
+	private string FormatElapsed(TimeSpan elapsed)
+	{
+		StringBuilder sb = new();
+		if (elapsed.Days >= 1)
+		{
+			sb.Append($"{elapsed.Days}d");
+		}
+		if (elapsed.Hours >= 1)
+		{
+			if (sb.Length > 0)
+			{
+				sb.Append(' ');
+			}
+			sb.Append($"{elapsed.Hours}h");
+		}
+		if (elapsed.Minutes >= 1)
+		{
+			if (sb.Length > 0)
+			{
+				sb.Append(' ');
+			}
+			sb.Append($"{elapsed.Minutes}m");
+		}
+		else
+		{
+			sb.Clear();
+			sb.Append(L["Time_Now"]);
+		}
+		return sb.ToString();
+	}
+
+	private sealed record DetailListItem(
+		string Key,
+		string Label,
+		string Icon,
+		Color Color,
+		string? NavigateTo,
+		DateTime? LastRefreshed,
+		Func<Task> Refresh,
+		XtreamPlaylistExportKind? ExportKind = null);
+}

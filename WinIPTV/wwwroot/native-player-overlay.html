@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinIPTV Player Overlay</title>
+  <base href="/" />
+  <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+  <link href="css/native-player-overlay.css" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <div class="boot-fallback">
+      <div class="boot-title">WinIPTV player controls</div>
+      <div class="boot-copy">Starting controls...</div>
+    </div>
+  </div>
+  <script src="_framework/blazor.webview.js"></script>
+  <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+  <script>
+    window.winIptv = window.winIptv || {};
+    window.winIptv.copyText = async text => {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text || "");
+        return;
+      }
+
+      const textArea = document.createElement("textarea");
+      textArea.value = text || "";
+      textArea.style.position = "fixed";
+      textArea.style.opacity = "0";
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textArea);
+    };
+  </script>
+</body>
+</html>

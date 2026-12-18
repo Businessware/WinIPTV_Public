@@ -1,0 +1,61 @@
+@using WinIPTV.Components.Search
+
+<MudPaper Elevation="0" Outlined="false" Class="@Class">
+	<MudStack Row="true" Spacing="1">
+		<SearchBox OnSearch="@OnSearchFilterUpdated" SearchText="@SearchText" />
+		@if(!_disabled)
+		{
+			<MudIconButton Color="Color.Default"
+						   Variant="@Variant.Filled"
+						   Style="margin-top: 4px; width: 38px; height: 38px;"
+						   Icon="@Icons.Material.Outlined.Compress"
+						   Size="Size.Medium"
+						   DropShadow="false"
+						   Disabled="@_disabled"
+						   OnClick="@OnShowSelectionClicked" />
+		}
+	</MudStack>
+</MudPaper>
+
+@code {
+
+	[Parameter]
+	public string? Class { get; set; }
+
+	[Parameter]
+	public EventCallback<string?> OnSearchUpdated { get; set; }
+
+	[Parameter]
+	public EventCallback OnShowSelection { get; set; }
+
+	[Parameter]
+	public string? SearchText { get; set; }
+
+	private bool _disabled;
+
+
+	protected override void OnInitialized()
+	{
+		SetEnabledState(false);
+	}
+
+	private async void OnSearchFilterUpdated(string filterText)
+	{
+		await OnSearchUpdated.InvokeAsync(filterText);
+	}
+
+	public void SetEnabledState(bool isEnabled)
+	{
+		bool disabled = !isEnabled;
+		if (_disabled != disabled)
+		{
+			_disabled = disabled;
+			StateHasChanged();
+		};
+	}
+
+	private async void OnShowSelectionClicked()
+	{
+		await OnShowSelection.InvokeAsync();
+	}
+}

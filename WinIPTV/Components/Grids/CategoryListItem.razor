@@ -1,0 +1,154 @@
+@using MudBlazor.Utilities
+@using WinIPTV.Themes
+@using WinIPTV.Services
+@implements IDisposable
+@inject AppState AppState
+@inject ThemeService ThemeService
+
+<MudPaper Style="@GetBkgndStyle()"
+		  Width="100%"
+		  Elevation="0"
+		  @onclick="()=> _isHovered = false"
+		  @onmouseenter="() => _isHovered = true"
+		  @onmouseleave="() => _isHovered = false">
+	<MudStack Row="true" Spacing="0">
+		<MudItem Class="mt-4 ml-2" Style="height: 40px">
+			<MudStack Spacing="3">
+				<MudTooltip Delay="1000"
+							Class="mt-1 ml-10"
+							Text="@Title"
+							Arrow="true"
+							Placement="@Placement.Top">
+					<MudText Typo="Typo.subtitle2"
+							 Class="ml-2 mt-1"
+							 Style="@GetTextStyle()">
+						@Title
+					</MudText>
+				</MudTooltip>
+			</MudStack>
+		</MudItem>
+		<MudSpacer />
+		<MudItem Class="mt-4 ml-2 mr-2 justify-end">
+			<MudText Typo="Typo.subtitle2"
+					 Class="mt-1 justify-end"
+					 Style="@GetTextStyle()">
+				@StreamCount
+			</MudText>
+		</MudItem>
+	</MudStack>
+</MudPaper>
+
+@code {
+
+	[Parameter]
+	public string CategoryId { get; set; } = null!;
+
+	[Parameter]
+	public string Title { get; set; } = "";
+
+	[Parameter]
+	public int StreamCount { get; set; }
+
+	[Parameter]
+	public bool Selected { get; set; }
+
+	[Parameter]
+	public Color SelectedColor { get; set; }
+
+	[Parameter]
+	public Color SelectedBackColor { get; set; }
+
+	[Parameter]
+	public Color HoverColor { get; set; }
+
+	[Parameter]
+	public Color HoverBackColor { get; set; }
+
+	private bool _isHovered = false;
+	private MudColor _selectedBackColor = default!;
+	private MudColor _selectedColor = default!;
+	private MudColor _hoverBackColor = default!;
+	private MudColor _hoverColor = default!;
+	private MudColor _normalBackColor = default!;
+	private MudColor _normalColor = default!;
+
+	protected override void OnInitialized()
+	{
+		ThemeService.OnThemeChanged += OnThemeChanged;
+	}
+
+	public void Dispose()
+	{
+		ThemeService.OnThemeChanged -= OnThemeChanged;
+	}
+
+	protected override void OnParametersSet()
+	{
+		SetTheme();
+	}
+
+	private void SetTheme()
+	{
+		var theme = ThemeService.CurrentTheme;
+		var isDarkMode = ThemeService.IsDarkMode;
+
+		_hoverColor = HoverColor.ToMudColor(theme, isDarkMode);
+		_normalBackColor = Color.Surface.ToMudColor(theme, isDarkMode);
+		_normalColor = isDarkMode ? theme.PaletteDark.TextPrimary : theme.PaletteLight.TextPrimary;
+
+		_selectedBackColor = SelectedBackColor.ToMudColor(theme, isDarkMode);
+		_selectedColor = SelectedColor.ToMudColor(theme, isDarkMode);
+		_hoverBackColor = HoverBackColor.ToMudColor(theme, isDarkMode);
+
+		if (Color.Primary.ToMudColor(theme, isDarkMode) == Color.Secondary.ToMudColor(theme, isDarkMode))
+		{
+			_selectedBackColor =
+				isDarkMode
+				? SelectedBackColor.ToMudColor(theme, isDarkMode).ColorLighten(0.10d)
+				: SelectedBackColor.ToMudColor(theme, isDarkMode).ColorDarken(0.10d);
+			_selectedColor = SelectedColor.ToMudColor(theme, isDarkMode);
+
+			_hoverBackColor =
+				isDarkMode
+				? HoverBackColor.ToMudColor(theme, isDarkMode).ColorDarken(0.10d)
+				: HoverBackColor.ToMudColor(theme, isDarkMode).ColorLighten(0.10d);
+		}
+
+		StateHasChanged();
+	}
+
+	public void OnThemeChanged()
+	{
+		SetTheme();
+	}
+
+	private string _bkgndStyle = "background-color: ";
+	private string GetBkgndStyle()
+	{
+		if (_isHovered)
+		{
+			return $"{_bkgndStyle}{_hoverBackColor.ToString(MudColorOutputFormats.Hex)}";
+		}
+		if (Selected)
+		{
+			_isHovered = false;
+			return $"{_bkgndStyle}{_selectedBackColor.ToString(MudColorOutputFormats.Hex)}";
+		}
+		return $"{_bkgndStyle}{_normalBackColor.ToString(MudColorOutputFormats.Hex)}";
+	}
+
+	private string _textStyle = "width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ";
+
+    private string GetTextStyle()
+    {
+		if (_isHovered)
+		{
+			return $"{_textStyle}{_hoverColor.ToString(MudColorOutputFormats.Hex)}";
+		}
+		else if (Selected)
+		{
+			return $"{_textStyle}{_selectedColor.ToString(MudColorOutputFormats.Hex)}";
+		}
+		return $"{_textStyle}{_normalColor.ToString(MudColorOutputFormats.Hex)}";
+	}
+}

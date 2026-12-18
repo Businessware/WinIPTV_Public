@@ -1,0 +1,828 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="App_ErrorUnhandled" xml:space="preserve">
+    <value>An unhandled error has occurred.</value>
+  </data>
+  <data name="App_Reload" xml:space="preserve">
+    <value>Reload</value>
+  </data>
+  <data name="Common_Active" xml:space="preserve">
+    <value>Active</value>
+  </data>
+  <data name="Common_AddService" xml:space="preserve">
+    <value>Add Service</value>
+  </data>
+  <data name="Common_Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="Common_AddFavorite" xml:space="preserve">
+    <value>Add favorite</value>
+  </data>
+  <data name="Common_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Common_Clear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Common_Connect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="Common_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Common_Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Common_Expires" xml:space="preserve">
+    <value>Expires</value>
+  </data>
+  <data name="Common_IPTVServices" xml:space="preserve">
+    <value>IPTV Services</value>
+  </data>
+  <data name="Common_Live" xml:space="preserve">
+    <value>Live</value>
+  </data>
+  <data name="Common_Movies" xml:space="preserve">
+    <value>Movies</value>
+  </data>
+  <data name="Common_Play" xml:space="preserve">
+    <value>Play</value>
+  </data>
+  <data name="Common_Reset" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="Common_Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Common_RemoveFavorite" xml:space="preserve">
+    <value>Remove favorite</value>
+  </data>
+  <data name="Common_Resume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="Common_Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Common_SaveAndConnect" xml:space="preserve">
+    <value>Save and Connect</value>
+  </data>
+  <data name="Common_Series" xml:space="preserve">
+    <value>Series</value>
+  </data>
+  <data name="Common_Show" xml:space="preserve">
+    <value>Show</value>
+  </data>
+  <data name="Common_Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="Common_Viewed" xml:space="preserve">
+    <value>Viewed</value>
+  </data>
+  <data name="Epg_LoadFailed" xml:space="preserve">
+    <value>EPG could not be loaded for this channel.</value>
+  </data>
+  <data name="Epg_NoDescription" xml:space="preserve">
+    <value>No description available.</value>
+  </data>
+  <data name="Epg_NoEntries" xml:space="preserve">
+    <value>No EPG entries available for this channel.</value>
+  </data>
+  <data name="Epg_ScheduledPrograms" xml:space="preserve">
+    <value>Scheduled Programs</value>
+  </data>
+  <data name="Epg_SelectChannel" xml:space="preserve">
+    <value>Select a channel to view EPG entries.</value>
+  </data>
+  <data name="Epg_ShortEntriesAria" xml:space="preserve">
+    <value>Short EPG entries</value>
+  </data>
+  <data name="Epg_TimeUnavailable" xml:space="preserve">
+    <value>Time unavailable</value>
+  </data>
+  <data name="Epg_UntitledProgram" xml:space="preserve">
+    <value>Untitled program</value>
+  </data>
+  <data name="Error_DevelopmentLocalDebugging" xml:space="preserve">
+    <value>For local debugging, enable the Development environment by setting the ASPNETCORE_ENVIRONMENT environment variable to Development and restarting the app.</value>
+  </data>
+  <data name="Error_DevelopmentMode" xml:space="preserve">
+    <value>Development Mode</value>
+  </data>
+  <data name="Error_DevelopmentModeDescription" xml:space="preserve">
+    <value>Swapping to Development environment will display more detailed information about the error that occurred.</value>
+  </data>
+  <data name="Error_DevelopmentSensitiveInfo" xml:space="preserve">
+    <value>It can result in displaying sensitive information from exceptions to end users.</value>
+  </data>
+  <data name="Error_DevelopmentWarning" xml:space="preserve">
+    <value>The Development environment shouldn't be enabled for deployed applications.</value>
+  </data>
+  <data name="Error_Heading" xml:space="preserve">
+    <value>Error.</value>
+  </data>
+  <data name="Error_RequestId" xml:space="preserve">
+    <value>Request ID:</value>
+  </data>
+  <data name="Error_RequestProcessing" xml:space="preserve">
+    <value>An error occurred while processing your request.</value>
+  </data>
+  <data name="Error_Title" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="Home_AddIptvService" xml:space="preserve">
+    <value>Add IPTV Service</value>
+  </data>
+  <data name="Home_ConnectedToService" xml:space="preserve">
+    <value>Connected to {0}</value>
+  </data>
+  <data name="Home_ConnectingToService" xml:space="preserve">
+    <value>Connecting to {0}</value>
+  </data>
+  <data name="Home_DeleteIptvService" xml:space="preserve">
+    <value>Delete IPTV Service</value>
+  </data>
+  <data name="Home_DeleteServiceConfirmation" xml:space="preserve">
+    <value>Delete '{0}' and its cached stream data?</value>
+  </data>
+  <data name="Home_DeleteServiceTooltip" xml:space="preserve">
+    <value>Delete service</value>
+  </data>
+  <data name="Home_EditIptvService" xml:space="preserve">
+    <value>Edit IPTV Service</value>
+  </data>
+  <data name="Home_EditServiceTooltip" xml:space="preserve">
+    <value>Edit service</value>
+  </data>
+  <data name="Home_EpgConfigured" xml:space="preserve">
+    <value>EPG configured</value>
+  </data>
+  <data name="Home_FailedToConnectToService" xml:space="preserve">
+    <value>Failed to connect to {0}</value>
+  </data>
+  <data name="Home_FailedToRetrieveLiveStreamData" xml:space="preserve">
+    <value>Failed to retrieve Live stream data</value>
+  </data>
+  <data name="Home_FailedToRetrieveMovieStreamData" xml:space="preserve">
+    <value>Failed to retrieve Movie stream data</value>
+  </data>
+  <data name="Home_FailedToRetrieveSeriesStreamData" xml:space="preserve">
+    <value>Failed to retrieve Series stream data</value>
+  </data>
+  <data name="Home_IptvServiceDeleted" xml:space="preserve">
+    <value>IPTV service deleted</value>
+  </data>
+  <data name="Home_LoggingOn" xml:space="preserve">
+    <value>Logging On</value>
+  </data>
+  <data name="Home_LastConnectedAgo" xml:space="preserve">
+    <value>Last connected {0}</value>
+  </data>
+  <data name="Home_LiveChannelsLoadedEpgFailed" xml:space="preserve">
+    <value>Live channels loaded, but playlist EPG import failed.</value>
+  </data>
+  <data name="Home_NoIptvServices" xml:space="preserve">
+    <value>No IPTV services are registered for this Windows user.</value>
+  </data>
+  <data name="Home_Playlist" xml:space="preserve">
+    <value>Playlist</value>
+  </data>
+  <data name="Home_RetrievedLiveStreamData" xml:space="preserve">
+    <value>Retrieved Live stream data</value>
+  </data>
+  <data name="Home_RetrievedMovieStreamData" xml:space="preserve">
+    <value>Retrieved Movie stream data</value>
+  </data>
+  <data name="Home_RetrievedSeriesStreamData" xml:space="preserve">
+    <value>Retrieved Series stream data</value>
+  </data>
+  <data name="Home_RetrievingLiveStreamData" xml:space="preserve">
+    <value>Retrieving Live stream data</value>
+  </data>
+  <data name="Home_RetrievingMovieStreamData" xml:space="preserve">
+    <value>Retrieving Movie stream data</value>
+  </data>
+  <data name="Home_RetrievingSeriesStreamData" xml:space="preserve">
+    <value>Retrieving Series stream data</value>
+  </data>
+  <data name="Home_SelectIptvService" xml:space="preserve">
+    <value>Select an IPTV service to view available stream lists.</value>
+  </data>
+  <data name="Home_ServiceExpires" xml:space="preserve">
+    <value>Expires {0}</value>
+  </data>
+  <data name="Home_ServiceAuthenticated" xml:space="preserve">
+    <value>IPTV service '{0}' authenticated!</value>
+  </data>
+  <data name="Home_ServiceAuthenticationFailed" xml:space="preserve">
+    <value>IPTV service '{0}' authentication failed!</value>
+  </data>
+  <data name="Home_ServiceNotFoundOrInvalidCredentials" xml:space="preserve">
+    <value>IPTV service not found or invalid credentials</value>
+  </data>
+  <data name="Home_SetActiveServiceAria" xml:space="preserve">
+    <value>Set active service</value>
+  </data>
+  <data name="Home_SetActiveTooltip" xml:space="preserve">
+    <value>Set active</value>
+  </data>
+  <data name="Home_UpdatedAgo" xml:space="preserve">
+    <value>Updated {0}</value>
+  </data>
+  <data name="Info_AssemblyVersion" xml:space="preserve">
+    <value>Assembly Version</value>
+  </data>
+  <data name="Info_Copyright" xml:space="preserve">
+    <value>Copyright</value>
+  </data>
+  <data name="Info_Description" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="Info_FileVersion" xml:space="preserve">
+    <value>File Version</value>
+  </data>
+  <data name="Info_FullVersion" xml:space="preserve">
+    <value>Full Version</value>
+  </data>
+  <data name="Info_OpenSourceLicense" xml:space="preserve">
+    <value>Open source license</value>
+  </data>
+  <data name="Info_OpenSourceLicenseDescription" xml:space="preserve">
+    <value>WinIPTV is intended to be released as free and open-source software (FOSS) under GPL-3.0-or-later. This keeps the app free to use, study, share, and modify, while requiring redistributed versions and modified versions to preserve those same freedoms.</value>
+  </data>
+  <data name="Info_OpenSourceLicenseRationale" xml:space="preserve">
+    <value>GPL-3.0-or-later does not allow closed proprietary forks to be distributed outside of your organization. Trademarks, branding, app-store listings, and private service credentials remain separate from the source-code license.</value>
+  </data>
+  <data name="Info_OsiLicensePage" xml:space="preserve">
+    <value>OSI license page</value>
+  </data>
+  <data name="Info_Product" xml:space="preserve">
+    <value>Product</value>
+  </data>
+  <data name="Info_SourceRevision" xml:space="preserve">
+    <value>Source Revision</value>
+  </data>
+  <data name="Info_ThirdPartyLicenses" xml:space="preserve">
+    <value>Third-party licenses</value>
+  </data>
+  <data name="Info_Unknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="Info_Version" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="Licenses_About" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="Licenses_DiagnosticsUse" xml:space="preserve">
+    <value>Provider fallback and diagnostics use PuppeteerSharp, Serilog, Roslyn, and supporting .NET packages.</value>
+  </data>
+  <data name="Licenses_HowUsed" xml:space="preserve">
+    <value>How these components are used</value>
+  </data>
+  <data name="Licenses_Intro" xml:space="preserve">
+    <value>WinIPTV uses the following third-party NuGet packages and native components. This notice is based on the restored dependency graph for the WinIPTV app.</value>
+  </data>
+  <data name="Licenses_License" xml:space="preserve">
+    <value>License</value>
+  </data>
+  <data name="Licenses_Package" xml:space="preserve">
+    <value>Package</value>
+  </data>
+  <data name="Licenses_PackageNotices" xml:space="preserve">
+    <value>Package notices</value>
+  </data>
+  <data name="Licenses_PackageNoticesDescription" xml:space="preserve">
+    <value>Package links open the NuGet package page. License links open the license expression or package license source where NuGet metadata provides one.</value>
+  </data>
+  <data name="Licenses_PlaybackUse" xml:space="preserve">
+    <value>Video playback uses LibVLCSharp.WinForms and VideoLAN.LibVLC.Windows.</value>
+  </data>
+  <data name="Licenses_PuppeteerNotice" xml:space="preserve">
+    <value>PuppeteerSharp may launch an installed Chromium-based browser or download Chromium when no compatible browser is found. Those browser runtimes are third-party software with their own notices and provider terms.</value>
+  </data>
+  <data name="Licenses_StorageUse" xml:space="preserve">
+    <value>Local data storage uses Entity Framework Core, Microsoft.Data.Sqlite, and SQLitePCLRaw.</value>
+  </data>
+  <data name="Licenses_UiUse" xml:space="preserve">
+    <value>The desktop UI uses Blazor WebView, WebView2, MudBlazor, and ASP.NET Core component packages.</value>
+  </data>
+  <data name="Licenses_VideoLanNotice" xml:space="preserve">
+    <value>LibVLCSharp, LibVLCSharp.WinForms, and VideoLAN.LibVLC.Windows are VideoLAN components licensed under LGPL-2.1-or-later. When redistributing WinIPTV, keep the VideoLAN notices with the app and include access to the LGPL license terms for the native LibVLC runtime and plugins.</value>
+  </data>
+  <data name="Logs_Exception" xml:space="preserve">
+    <value>Exception</value>
+  </data>
+  <data name="Logs_Follow" xml:space="preserve">
+    <value>Follow</value>
+  </data>
+  <data name="Logs_Level" xml:space="preserve">
+    <value>Level</value>
+  </data>
+  <data name="Logs_LogFile" xml:space="preserve">
+    <value>Log file</value>
+  </data>
+  <data name="Logs_NoEntries" xml:space="preserve">
+    <value>No log entries.</value>
+  </data>
+  <data name="Logs_Search" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="Logs_TailLines" xml:space="preserve">
+    <value>Tail lines</value>
+  </data>
+  <data name="Navigation_AboutWinIPTV" xml:space="preserve">
+    <value>About WinIPTV</value>
+  </data>
+  <data name="Navigation_Logs" xml:space="preserve">
+    <value>Logs</value>
+  </data>
+  <data name="Navigation_Preferences" xml:space="preserve">
+    <value>Preferences</value>
+  </data>
+  <data name="Navigation_UnknownPage" xml:space="preserve">
+    <value>Unknown Page</value>
+  </data>
+  <data name="Media_AllMovies" xml:space="preserve">
+    <value>All Movies</value>
+  </data>
+  <data name="Media_AllSeries" xml:space="preserve">
+    <value>All Series</value>
+  </data>
+  <data name="Media_BackToMovies" xml:space="preserve">
+    <value>Back to Movies</value>
+  </data>
+  <data name="Media_BackToSeries" xml:space="preserve">
+    <value>Back to Series</value>
+  </data>
+  <data name="Media_CastAndCrew" xml:space="preserve">
+    <value>Cast &amp; Crew</value>
+  </data>
+  <data name="Media_Continue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Media_ContinueWatching" xml:space="preserve">
+    <value>Continue Watching</value>
+  </data>
+  <data name="Media_EndsAt" xml:space="preserve">
+    <value>Ends at {0}</value>
+  </data>
+  <data name="Media_Episode" xml:space="preserve">
+    <value>Episode</value>
+  </data>
+  <data name="Media_EpisodeCount" xml:space="preserve">
+    <value>{0} Episodes</value>
+  </data>
+  <data name="Media_EpisodeCredits" xml:space="preserve">
+    <value>Episode Credits</value>
+  </data>
+  <data name="Media_EpisodeNotFound" xml:space="preserve">
+    <value>Episode not found.</value>
+  </data>
+  <data name="Media_EpisodeNumber" xml:space="preserve">
+    <value>Episode {0}</value>
+  </data>
+  <data name="Media_EpisodePlaybackUrlFailed" xml:space="preserve">
+    <value>Episode playback URL could not be created.</value>
+  </data>
+  <data name="Media_EpisodePlayer" xml:space="preserve">
+    <value>Episode Player</value>
+  </data>
+  <data name="Media_Episodes" xml:space="preserve">
+    <value>Episodes</value>
+  </data>
+  <data name="Media_Favorites" xml:space="preserve">
+    <value>Favorites</value>
+  </data>
+  <data name="Media_GoToSelectedMovie" xml:space="preserve">
+    <value>Go to selected movie</value>
+  </data>
+  <data name="Media_GoToSelectedSeries" xml:space="preserve">
+    <value>Go to selected series</value>
+  </data>
+  <data name="Media_LoadingEpisodeDetails" xml:space="preserve">
+    <value>Loading episode details...</value>
+  </data>
+  <data name="Media_LoadingEpisode" xml:space="preserve">
+    <value>Loading episode...</value>
+  </data>
+  <data name="Media_LoadingMovie" xml:space="preserve">
+    <value>Loading movie...</value>
+  </data>
+  <data name="Media_LoadingMovieDetails" xml:space="preserve">
+    <value>Loading movie details...</value>
+  </data>
+  <data name="Media_LoadingSeason" xml:space="preserve">
+    <value>Loading season...</value>
+  </data>
+  <data name="Media_LoadingSeriesDetails" xml:space="preserve">
+    <value>Loading series details...</value>
+  </data>
+  <data name="Media_MarkEpisodeNotViewed" xml:space="preserve">
+    <value>Mark episode not viewed</value>
+  </data>
+  <data name="Media_MarkEpisodeViewed" xml:space="preserve">
+    <value>Mark episode viewed</value>
+  </data>
+  <data name="Media_MarkItemNotViewed" xml:space="preserve">
+    <value>Mark {0} not viewed</value>
+  </data>
+  <data name="Media_MarkItemViewed" xml:space="preserve">
+    <value>Mark {0} viewed</value>
+  </data>
+  <data name="Media_MarkSeriesNotViewed" xml:space="preserve">
+    <value>Mark series not viewed</value>
+  </data>
+  <data name="Media_MarkSeriesViewed" xml:space="preserve">
+    <value>Mark series viewed</value>
+  </data>
+  <data name="Media_Movie" xml:space="preserve">
+    <value>Movie</value>
+  </data>
+  <data name="Media_MovieNotFound" xml:space="preserve">
+    <value>Movie not found.</value>
+  </data>
+  <data name="Media_MoviePlaybackUrlFailed" xml:space="preserve">
+    <value>Movie playback URL could not be created.</value>
+  </data>
+  <data name="Media_NoPlotInformation" xml:space="preserve">
+    <value>No plot information found.</value>
+  </data>
+  <data name="Media_OneEpisode" xml:space="preserve">
+    <value>1 Episode</value>
+  </data>
+  <data name="Media_OneSeason" xml:space="preserve">
+    <value>1 Season</value>
+  </data>
+  <data name="Media_PlayItem" xml:space="preserve">
+    <value>Play {0}</value>
+  </data>
+  <data name="Media_ResumeItem" xml:space="preserve">
+    <value>Resume {0}</value>
+  </data>
+  <data name="Media_ScrollCastLeft" xml:space="preserve">
+    <value>Scroll cast left</value>
+  </data>
+  <data name="Media_ScrollCastRight" xml:space="preserve">
+    <value>Scroll cast right</value>
+  </data>
+  <data name="Media_ScrollEpisodesLeft" xml:space="preserve">
+    <value>Scroll episodes left</value>
+  </data>
+  <data name="Media_ScrollEpisodesRight" xml:space="preserve">
+    <value>Scroll episodes right</value>
+  </data>
+  <data name="Media_Season" xml:space="preserve">
+    <value>Season</value>
+  </data>
+  <data name="Media_SeasonCount" xml:space="preserve">
+    <value>{0} Seasons</value>
+  </data>
+  <data name="Media_SeasonNumber" xml:space="preserve">
+    <value>Season {0}</value>
+  </data>
+  <data name="Media_SeriesMetadataCouldNotBeLoaded" xml:space="preserve">
+    <value>Series metadata could not be loaded.</value>
+  </data>
+  <data name="Media_SeriesNotFound" xml:space="preserve">
+    <value>Series not found.</value>
+  </data>
+  <data name="Media_Trailer" xml:space="preserve">
+    <value>Trailer</value>
+  </data>
+  <data name="Media_UserScore" xml:space="preserve">
+    <value>{0}% User Score</value>
+  </data>
+  <data name="Registration_EpgUrl" xml:space="preserve">
+    <value>EPG URL</value>
+  </data>
+  <data name="Player_AudioTracks" xml:space="preserve">
+    <value>Audio tracks</value>
+  </data>
+  <data name="Player_Back10" xml:space="preserve">
+    <value>Back 10</value>
+  </data>
+  <data name="Player_Back10Seconds" xml:space="preserve">
+    <value>Back 10 seconds</value>
+  </data>
+  <data name="Player_Cache" xml:space="preserve">
+    <value>Cache</value>
+  </data>
+  <data name="Player_Copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Player_CopyDiagnostics" xml:space="preserve">
+    <value>Copy diagnostics</value>
+  </data>
+  <data name="Player_Forward10" xml:space="preserve">
+    <value>Forward 10</value>
+  </data>
+  <data name="Player_Forward10Seconds" xml:space="preserve">
+    <value>Forward 10 seconds</value>
+  </data>
+  <data name="Player_Fullscreen" xml:space="preserve">
+    <value>Fullscreen</value>
+  </data>
+  <data name="Player_LiveCache" xml:space="preserve">
+    <value>Live cache</value>
+  </data>
+  <data name="Player_LiveStream" xml:space="preserve">
+    <value>Live stream</value>
+  </data>
+  <data name="Player_LiveUpper" xml:space="preserve">
+    <value>LIVE</value>
+  </data>
+  <data name="Player_Mute" xml:space="preserve">
+    <value>Mute</value>
+  </data>
+  <data name="Player_NextEpisodeStartsSoon" xml:space="preserve">
+    <value>Next episode starts soon</value>
+  </data>
+  <data name="Player_NoAudioTracks" xml:space="preserve">
+    <value>No audio tracks</value>
+  </data>
+  <data name="Player_NoDiagnosticsYet" xml:space="preserve">
+    <value>No diagnostics yet.</value>
+  </data>
+  <data name="Player_NoSubtitles" xml:space="preserve">
+    <value>No subtitles</value>
+  </data>
+  <data name="Player_Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Player_PlaybackDiagnostics" xml:space="preserve">
+    <value>Playback diagnostics</value>
+  </data>
+  <data name="Player_PlaybackFailedAfterRetries" xml:space="preserve">
+    <value>Playback failed after {0} retry attempt(s).</value>
+  </data>
+  <data name="Player_PlaybackStartupRetrying" xml:space="preserve">
+    <value>Playback startup failed. Retrying {0}/{1}...</value>
+  </data>
+  <data name="Player_PlayNextEpisode" xml:space="preserve">
+    <value>Play Next Episode</value>
+  </data>
+  <data name="Player_PlayNextEpisodePrompt" xml:space="preserve">
+    <value>Play {0} in {1}?</value>
+  </data>
+  <data name="Player_PlayOrPause" xml:space="preserve">
+    <value>Play or pause</value>
+  </data>
+  <data name="Player_PlayPauseTooltip" xml:space="preserve">
+    <value>Play/pause</value>
+  </data>
+  <data name="Player_PreparingMedia" xml:space="preserve">
+    <value>Preparing media...</value>
+  </data>
+  <data name="Player_Reconnect" xml:space="preserve">
+    <value>Reconnect</value>
+  </data>
+  <data name="Player_ReconnectLiveStream" xml:space="preserve">
+    <value>Reconnect live stream</value>
+  </data>
+  <data name="Player_SelectLiveStream" xml:space="preserve">
+    <value>Select a live stream</value>
+  </data>
+  <data name="Player_ShuttingDown" xml:space="preserve">
+    <value>Shutting down...</value>
+  </data>
+  <data name="Player_Stop" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="Player_Subtitles" xml:space="preserve">
+    <value>Subtitles</value>
+  </data>
+  <data name="Player_SubtitleTracks" xml:space="preserve">
+    <value>Subtitle tracks</value>
+  </data>
+  <data name="Player_TheNextEpisode" xml:space="preserve">
+    <value>the next episode</value>
+  </data>
+  <data name="Registration_FriendlyName" xml:space="preserve">
+    <value>Friendly Name</value>
+  </data>
+  <data name="Registration_M3uPlaylist" xml:space="preserve">
+    <value>M3U Playlist</value>
+  </data>
+  <data name="Registration_OptionalEpgHelper" xml:space="preserve">
+    <value>Optional. Playlist headers can also fill this automatically.</value>
+  </data>
+  <data name="Registration_Password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="Registration_PlaylistFileOrUrl" xml:space="preserve">
+    <value>Playlist File or URL</value>
+  </data>
+  <data name="Registration_RegisterIptvService" xml:space="preserve">
+    <value>Register IPTV Service</value>
+  </data>
+  <data name="Registration_ServiceType" xml:space="preserve">
+    <value>Service Type</value>
+  </data>
+  <data name="Registration_ServiceUrl" xml:space="preserve">
+    <value>Service URL</value>
+  </data>
+  <data name="Registration_ShowPassword" xml:space="preserve">
+    <value>Show Password</value>
+  </data>
+  <data name="Registration_Username" xml:space="preserve">
+    <value>Username</value>
+  </data>
+  <data name="Registration_XtreamApi" xml:space="preserve">
+    <value>Xtream API</value>
+  </data>
+  <data name="Preferences_Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Preferences_AppearanceSet" xml:space="preserve">
+    <value>Appearance set to {0}.</value>
+  </data>
+  <data name="Preferences_AppAppearanceOverride" xml:space="preserve">
+    <value>Use this app appearance regardless of Windows settings.</value>
+  </data>
+  <data name="Preferences_ClearContinueWatching" xml:space="preserve">
+    <value>Clear Continue Watching</value>
+  </data>
+  <data name="Preferences_ClearFavorites" xml:space="preserve">
+    <value>Clear Favorites</value>
+  </data>
+  <data name="Preferences_ClearHistory" xml:space="preserve">
+    <value>Clear History</value>
+  </data>
+  <data name="Preferences_ClearHistoryConfirmation" xml:space="preserve">
+    <value>Clear live channel History? This will clear the recently played channel list.</value>
+  </data>
+  <data name="Preferences_ClearLiveFavoritesConfirmation" xml:space="preserve">
+    <value>Clear all live channel Favorites? This will remove every channel from Favorites.</value>
+  </data>
+  <data name="Preferences_ClearMovieContinueWatchingConfirmation" xml:space="preserve">
+    <value>Clear Continue Watching for {0}? Movies in this list will no longer show Resume.</value>
+  </data>
+  <data name="Preferences_ClearMovieFavorites" xml:space="preserve">
+    <value>Clear Movie Favorites</value>
+  </data>
+  <data name="Preferences_ClearMovieFavoritesConfirmation" xml:space="preserve">
+    <value>Clear movie Favorites for {0}?</value>
+  </data>
+  <data name="Preferences_ClearTvSeriesContinueWatching" xml:space="preserve">
+    <value>Clear TV Series Continue Watching</value>
+  </data>
+  <data name="Preferences_ClearTvSeriesContinueWatchingConfirmation" xml:space="preserve">
+    <value>Clear TV Series Continue Watching for {0}? This clears resume points for every series currently in Continue Watching and resets viewed ticks for those series and their episodes.</value>
+  </data>
+  <data name="Preferences_ClearTvSeriesFavorites" xml:space="preserve">
+    <value>Clear TV Series Favorites</value>
+  </data>
+  <data name="Preferences_ClearTvSeriesFavoritesConfirmation" xml:space="preserve">
+    <value>Clear TV Series Favorites for {0}? This removes the favorite marker from every series and does not change episode resume or viewed progress.</value>
+  </data>
+  <data name="Preferences_ClearedMovieFavorites" xml:space="preserve">
+    <value>Cleared {0} movie favorite(s).</value>
+  </data>
+  <data name="Preferences_ClearedMoviesContinueWatching" xml:space="preserve">
+    <value>Cleared {0} movie(s) from Continue Watching.</value>
+  </data>
+  <data name="Preferences_ClearedTvSeriesContinueWatching" xml:space="preserve">
+    <value>Cleared {0} TV series from Continue Watching.</value>
+  </data>
+  <data name="Preferences_ClearedTvSeriesFavorites" xml:space="preserve">
+    <value>Cleared {0} TV series favorite(s).</value>
+  </data>
+  <data name="Preferences_ColorMode" xml:space="preserve">
+    <value>Color mode</value>
+  </data>
+  <data name="Preferences_DarkLower" xml:space="preserve">
+    <value>dark</value>
+  </data>
+  <data name="Preferences_Epg" xml:space="preserve">
+    <value>EPG</value>
+  </data>
+  <data name="Preferences_EpgDescription" xml:space="preserve">
+    <value>Adjust provider EPG times separately for each IPTV service.</value>
+  </data>
+  <data name="Preferences_EpgOffsetSet" xml:space="preserve">
+    <value>EPG offset set to {0}.</value>
+  </data>
+  <data name="Preferences_EpgTimeOffset" xml:space="preserve">
+    <value>EPG time offset</value>
+  </data>
+  <data name="Preferences_EpgTimeOffsetHelper" xml:space="preserve">
+    <value>Use this when provider EPG times are ahead of or behind your local playback time.</value>
+  </data>
+  <data name="Preferences_FollowWindows" xml:space="preserve">
+    <value>Follow Windows</value>
+  </data>
+  <data name="Preferences_ImageCacheLimitHelper" xml:space="preserve">
+    <value>Cached TMDb images are pruned least-recently-used when this limit is exceeded.</value>
+  </data>
+  <data name="Preferences_ImageCacheLimitMb" xml:space="preserve">
+    <value>Image cache limit (MB)</value>
+  </data>
+  <data name="Preferences_ImageCacheLimitSet" xml:space="preserve">
+    <value>Image cache limit set to {0} MB.</value>
+  </data>
+  <data name="Preferences_IptvService" xml:space="preserve">
+    <value>IPTV service</value>
+  </data>
+  <data name="Preferences_LightLower" xml:space="preserve">
+    <value>light</value>
+  </data>
+  <data name="Preferences_LiveChannelData" xml:space="preserve">
+    <value>Live Channel Data</value>
+  </data>
+  <data name="Preferences_LiveChannelDataDescription" xml:space="preserve">
+    <value>Clear user-maintained live channel lists. They do not remove channels from the IPTV provider list.</value>
+  </data>
+  <data name="Preferences_LiveChannelFavoritesCleared" xml:space="preserve">
+    <value>Live channel Favorites have been cleared.</value>
+  </data>
+  <data name="Preferences_LiveChannelHistoryCleared" xml:space="preserve">
+    <value>Live channel History has been cleared.</value>
+  </data>
+  <data name="Preferences_MovieMetadata" xml:space="preserve">
+    <value>Movie Metadata</value>
+  </data>
+  <data name="Preferences_MovieMetadataDescription" xml:space="preserve">
+    <value>Optional TMDb API key and local image cache settings used for movie metadata.</value>
+  </data>
+  <data name="Preferences_MovieWatchData" xml:space="preserve">
+    <value>Movie Watch Data</value>
+  </data>
+  <data name="Preferences_MovieWatchDataDescription" xml:space="preserve">
+    <value>Clear user-maintained movie lists for the selected IPTV service. Viewed movie ticks are kept.</value>
+  </data>
+  <data name="Preferences_NoOffset" xml:space="preserve">
+    <value>No offset</value>
+  </data>
+  <data name="Preferences_SelectIptvServiceFirst" xml:space="preserve">
+    <value>Select an IPTV service first.</value>
+  </data>
+  <data name="Preferences_TmdbApiKey" xml:space="preserve">
+    <value>TMDb API key</value>
+  </data>
+  <data name="Preferences_TmdbApiKeySaved" xml:space="preserve">
+    <value>TMDb API key saved.</value>
+  </data>
+  <data name="Preferences_TvSeriesWatchData" xml:space="preserve">
+    <value>TV Series Watch Data</value>
+  </data>
+  <data name="Preferences_TvSeriesWatchDataDescription" xml:space="preserve">
+    <value>Clear user-maintained TV series lists for the selected IPTV service. Clearing Continue Watching also resets viewed ticks for those series and their episodes.</value>
+  </data>
+  <data name="Preferences_UserPreferencesUnavailable" xml:space="preserve">
+    <value>User preferences are not available.</value>
+  </data>
+  <data name="Preferences_UsingWindowsMode" xml:space="preserve">
+    <value>Using Windows {0} mode.</value>
+  </data>
+  <data name="Shell_ChangeTheme" xml:space="preserve">
+    <value>Change Theme</value>
+  </data>
+  <data name="Search_EnterSearchText" xml:space="preserve">
+    <value>Enter search text</value>
+  </data>
+  <data name="Shell_Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Shell_EnterFullscreen" xml:space="preserve">
+    <value>Enter Fullscreen</value>
+  </data>
+  <data name="Shell_EnterFullscreenShortcut" xml:space="preserve">
+    <value>Enter Fullscreen (F11)</value>
+  </data>
+  <data name="Shell_ExitFullscreenShortcut" xml:space="preserve">
+    <value>Exit Fullscreen (Esc)</value>
+  </data>
+  <data name="Shell_FollowingWindowsTheme" xml:space="preserve">
+    <value>Following Windows ({0})</value>
+  </data>
+  <data name="Shell_SetDarkMode" xml:space="preserve">
+    <value>Set Dark Mode</value>
+  </data>
+  <data name="Shell_SetLightMode" xml:space="preserve">
+    <value>Set Light Mode</value>
+  </data>
+  <data name="Theme_Dark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Theme_Light" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Time_Ago" xml:space="preserve">
+    <value>{0} ago</value>
+  </data>
+  <data name="Time_Now" xml:space="preserve">
+    <value>now</value>
+  </data>
+</root>

@@ -1,0 +1,30 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/application-logs"
+@using WinIPTV.Components.Log
+
+<div class="application-logs-page">
+	<LogViewer />
+</div>
+
+<style>
+	.application-logs-page {
+		height: calc(100vh - 104px);
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.workspace-content-scroll > .workspace-content-page > .application-logs-page {
+		height: 100%;
+	}
+</style>
+
+@code {
+
+}

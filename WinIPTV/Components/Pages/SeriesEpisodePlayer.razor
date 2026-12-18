@@ -1,0 +1,518 @@
+@*
+WinIPTV: Copyright (c) Businessware Architects
+Licensed under the GNU General Public License v3.0 or later
+See: https://winiptv.github.io/WinIPTV/LICENSE.txt
+*@
+
+@page "/series/{SeriesItemId:int}/season/{SeasonNumber:int}/episodes/{EpisodeNumber:int}/play"
+@page "/series/{SeriesItemId:int}/season/{SeasonNumber:int}/episodes/{EpisodeNumber:int}/play/{StartMode}"
+@using System.Globalization
+@using System.Text.RegularExpressions
+@using Microsoft.Extensions.Logging
+@using WinIPTV.Components.Player
+@using WinIPTV.Domain
+@using WinIPTV.Services
+@inherits StateAwareBasePage
+@inject ICrudRepository<SeriesItem> SeriesItemsRepo
+@inject IXtreamService XtreamService
+@inject NativePlayerBridge Player
+@inject SeriesEpisodeProgressService EpisodeProgressService
+@inject ILogger<SeriesEpisodePlayer> Logger
+@inject IStringLocalizer<AppStrings> L
+
+<MudSnackbarProvider />
+<PageTitle>@PageTitle</PageTitle>
+
+<MudPaper Elevation="0" Outlined="false" Class="pa-0 movie-player-frame series-episode-player-frame">
+	<div class="movie-player-page">
+		@if (_isLoading)
+		{
+			<div class="movie-player-status">
+				<MudProgressCircular Indeterminate="true"
+									 Size="Size.Large"
+									 Class="movie-player-loading-progress" />
+				<MudText Typo="Typo.body1" Class="movie-player-status-text">@L["Media_LoadingEpisode"]</MudText>
+			</div>
+		}
+		else if (!string.IsNullOrWhiteSpace(_errorMessage))
+		{
+			<div class="movie-player-status">
+				<MudAlert Severity="Severity.Error" Variant="Variant.Filled">
+					@_errorMessage
+				</MudAlert>
+			</div>
+		}
+		else if (_episode is not null && !string.IsNullOrWhiteSpace(_streamUrl))
+		{
+			<VideoPlayer ActiveStreamTitle="@PlayerTitle"
+						 SourceUrl="@_streamUrl"
+						 StreamContext="@BuildPlaybackContext()"
+						 FullScreen="true" />
+		}
+
+	</div>
+</MudPaper>
+
+@code {
+	[Parameter] public int SeriesItemId { get; set; }
+	[Parameter] public int SeasonNumber { get; set; }
+	[Parameter] public int EpisodeNumber { get; set; }
+	[Parameter] public string? StartMode { get; set; }
+
+	private SeriesItem? _series;
+	private SeriesInfo? _seriesInfo;
+	private EpisodeStream? _episode;
+	private EpisodeStream? _nextEpisode;
+	private SeriesEpisodeProgress? _episodeProgress;
+	private string? _streamUrl;
+	private string? _errorMessage;
+	private double? _durationSeconds;
+	private bool _isLoading = true;
+	private bool _completionPersisted;
+	private bool _stopPersisted;
+	private bool _navigatedAfterFinish;
+	private int _lastSeriesItemId;
+	private int _lastSeasonNumber;
+	private int _lastEpisodeNumber;
+	private string? _lastStartMode;
+	private PlayerSnapshot? _lastVodSnapshot;
+	private Task? _finalProgressSaveTask;
+	private DateTime _lastPeriodicSaveAtUtc = DateTime.MinValue;
+	private double? _lastObservedPositionSeconds;
+	private readonly SemaphoreSlim _progressSaveLock = new(1, 1);
+	private static readonly TimeSpan PeriodicProgressSaveInterval = TimeSpan.FromSeconds(15);
+	private const double SeekProgressSaveThresholdSeconds = 5;
+
+	private static readonly Regex EpisodeReferencePattern = new(@"\bS\d{1,2}E\d{1,2}\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+	private bool ShouldResume => string.Equals(StartMode, "resume", StringComparison.OrdinalIgnoreCase);
+	private string SeriesTitle => _series?.Name ?? L["Common_Series"];
+	private string PlayerTitle => _episode is null
+		? SeriesTitle
+		: $"{SeriesTitle} - {GetEpisodeDisplayTitle(_episode)}";
+
+	protected override string PageTitle => L["Media_EpisodePlayer"];
+	protected override string PageUrl => SeriesItemId > 0
+		? $"/series/{SeriesItemId}/season/{SeasonNumber}/episodes/{EpisodeNumber}/play/{(ShouldResume ? "resume" : "start")}"
+		: "/series";
+
+	protected override void OnInitializing()
+	{
+		Player.StateChanged += OnPlayerStateChanged;
+	}
+
+	protected override async Task OnParametersSetAsync()
+	{
+		if (_lastSeriesItemId == SeriesItemId
+			&& _lastSeasonNumber == SeasonNumber
+			&& _lastEpisodeNumber == EpisodeNumber
+			&& string.Equals(_lastStartMode, StartMode, StringComparison.OrdinalIgnoreCase))
+		{
+			return;
+		}
+
+		_lastSeriesItemId = SeriesItemId;
+		_lastSeasonNumber = SeasonNumber;
+		_lastEpisodeNumber = EpisodeNumber;
+		_lastStartMode = StartMode;
+		await LoadEpisodeStreamAsync();
+	}
+
+	protected override async ValueTask OnDisposingAsync()
+	{
+		await (_finalProgressSaveTask ?? PersistFinalProgressAsync());
+		Player.StateChanged -= OnPlayerStateChanged;
+	}
+
+	private async Task LoadEpisodeStreamAsync()
+	{
+		_isLoading = true;
+		_errorMessage = null;
+		_streamUrl = null;
+		_episode = null;
+		_nextEpisode = null;
+		_episodeProgress = null;
+		_durationSeconds = null;
+		_completionPersisted = false;
+		_stopPersisted = false;
+		_navigatedAfterFinish = false;
+		_lastVodSnapshot = null;
+		_finalProgressSaveTask = null;
+		_lastPeriodicSaveAtUtc = DateTime.MinValue;
+		_lastObservedPositionSeconds = null;
+
+		try
+		{
+			var serviceId = AppState.CurrentService?.Id ?? 0;
+			_series = SeriesItemsRepo.StreamAllAsync()
+				.FirstOrDefault(series => series.Id == SeriesItemId && series.IptvServiceAccountId == serviceId);
+			if (_series is null)
+			{
+				_errorMessage = L["Media_SeriesNotFound"];
+				return;
+			}
+
+			AppState.SeriesItemSelection.Series = _series;
+
+			var result = await XtreamService.GetSeriesInfoAsync(_series);
+			if (!result.Success || result.Value is null)
+			{
+				_errorMessage = result.ResultMessage ?? L["Media_SeriesMetadataCouldNotBeLoaded"];
+				Logger.LogWarning(
+					"Could not get series metadata for series {SeriesId}: {ResultMessage}",
+					_series.SeriesId,
+					result.ResultMessage);
+				return;
+			}
+
+			_seriesInfo = result.Value;
+			_episode = GetEpisode(_seriesInfo, SeasonNumber, EpisodeNumber);
+			if (_episode is null)
+			{
+				_errorMessage = L["Media_EpisodeNotFound"];
+				return;
+			}
+
+			_nextEpisode = GetNextEpisode(_seriesInfo, SeasonNumber, EpisodeNumber);
+			_episodeProgress = await EpisodeProgressService.GetEpisodeProgressAsync(
+				_series.IptvServiceAccountId,
+				_series.Id,
+				SeasonNumber,
+				EpisodeNumber);
+			_durationSeconds = GetEpisodeDurationSeconds(_episode);
+
+			var streamResult = await XtreamService.GetEpisodeStreamUrlAsync(_episode);
+			if (streamResult.Success && !string.IsNullOrWhiteSpace(streamResult.Value))
+			{
+				_streamUrl = streamResult.Value;
+				return;
+			}
+
+			_errorMessage = streamResult.ResultMessage ?? L["Media_EpisodePlaybackUrlFailed"];
+			Logger.LogWarning(
+				"Could not get playback URL for episode {EpisodeTitle} ({EpisodeId}): {ResultMessage}",
+				_episode.Title,
+				_episode.EpisodeId,
+				streamResult.ResultMessage);
+		}
+		finally
+		{
+			_isLoading = false;
+		}
+	}
+
+	private PlaybackStreamContext BuildPlaybackContext()
+	{
+		var context = PlaybackStreamContext.From(_episode, SeriesItemId, SeasonNumber) ?? PlaybackStreamContext.Unknown;
+		return context with
+		{
+			DurationSeconds = _durationSeconds,
+			StartPositionSeconds = GetValidResumePositionSeconds(_episodeProgress, _durationSeconds),
+			NextItemUrl = GetNextEpisodePlayUrl(),
+			NextItemTitle = _nextEpisode is null ? null : GetEpisodeDisplayTitle(_nextEpisode)
+		};
+	}
+
+	private double GetValidResumePositionSeconds(SeriesEpisodeProgress? progress, double? durationSeconds)
+	{
+		if (!ShouldResume || !SeriesEpisodeProgressService.CanResume(progress))
+		{
+			return 0;
+		}
+
+		var position = Math.Max(0, progress?.ResumePositionSeconds ?? 0);
+		if (durationSeconds is > 0)
+		{
+			return Math.Min(position, Math.Max(0, durationSeconds.Value - 30));
+		}
+
+		return position;
+	}
+
+	private void OnPlayerStateChanged(object? sender, PlayerSnapshot snapshot)
+	{
+		if (_episode is null || snapshot.PlaybackMode != PlaybackMode.Vod || !snapshot.HasMedia)
+		{
+			return;
+		}
+
+		if (snapshot.TimeMilliseconds > 0)
+		{
+			_lastVodSnapshot = snapshot;
+		}
+
+		if (snapshot.IsFinished)
+		{
+			_ = InvokeAsync(() => HandleFinishedPlaybackAsync(snapshot));
+			return;
+		}
+
+		if (string.Equals(snapshot.StatusText, "Stopped", StringComparison.OrdinalIgnoreCase))
+		{
+			_finalProgressSaveTask ??= InvokeAsync(PersistFinalProgressAsync);
+			return;
+		}
+
+		var positionSeconds = Math.Max(0, snapshot.TimeMilliseconds / 1000d);
+		var shouldSaveAfterSeek = ShouldSaveAfterPositionJump(positionSeconds);
+		_lastObservedPositionSeconds = positionSeconds;
+		if (shouldSaveAfterSeek)
+		{
+			_lastPeriodicSaveAtUtc = DateTime.UtcNow;
+			_ = InvokeAsync(() => PersistProgressAsync(snapshot, finished: false, force: true));
+			return;
+		}
+
+		if (!snapshot.IsPlaying || snapshot.TimeMilliseconds <= 0)
+		{
+			return;
+		}
+
+		var now = DateTime.UtcNow;
+		if (now - _lastPeriodicSaveAtUtc >= PeriodicProgressSaveInterval)
+		{
+			_lastPeriodicSaveAtUtc = now;
+			_ = InvokeAsync(() => PersistProgressAsync(snapshot, finished: false, force: false));
+		}
+	}
+
+	private bool ShouldSaveAfterPositionJump(double positionSeconds)
+	{
+		if (positionSeconds <= 0 || _lastObservedPositionSeconds is not { } lastPositionSeconds)
+		{
+			return false;
+		}
+
+		return Math.Abs(positionSeconds - lastPositionSeconds) >= SeekProgressSaveThresholdSeconds;
+	}
+
+	private Task PersistFinalProgressAsync()
+	{
+		if (_completionPersisted || _stopPersisted)
+		{
+			return Task.CompletedTask;
+		}
+
+		_stopPersisted = true;
+		var snapshot = _lastVodSnapshot ?? Player.Snapshot;
+		if (_lastVodSnapshot is null && !snapshot.HasMedia)
+		{
+			return Task.CompletedTask;
+		}
+
+		return PersistProgressAsync(snapshot, snapshot.IsFinished, force: true);
+	}
+
+	private async Task HandleFinishedPlaybackAsync(PlayerSnapshot snapshot)
+	{
+		if (_navigatedAfterFinish)
+		{
+			return;
+		}
+
+		await PersistProgressAsync(snapshot, finished: true, force: true);
+		_navigatedAfterFinish = true;
+		await Player.StopAsync();
+		AppState.NavigateTo($"/series/{SeriesItemId}");
+	}
+
+	private async Task PersistProgressAsync(PlayerSnapshot snapshot, bool finished, bool force)
+	{
+		if (_series is null || _seriesInfo is null || _episode is null || snapshot.PlaybackMode != PlaybackMode.Vod)
+		{
+			return;
+		}
+
+		if (finished && _completionPersisted)
+		{
+			return;
+		}
+
+		if (!force && snapshot.TimeMilliseconds <= 0)
+		{
+			return;
+		}
+
+		var lockTaken = false;
+		try
+		{
+			await _progressSaveLock.WaitAsync();
+			lockTaken = true;
+			var durationSeconds = GetSnapshotDurationSeconds(snapshot) ?? _durationSeconds;
+			await EpisodeProgressService.SaveProgressAsync(
+				_series,
+				_seriesInfo,
+				SeasonNumber,
+				_episode,
+				Math.Max(0, snapshot.TimeMilliseconds / 1000d),
+				durationSeconds,
+				finished);
+
+			if (finished)
+			{
+				_completionPersisted = true;
+			}
+
+			_episodeProgress = await EpisodeProgressService.GetEpisodeProgressAsync(
+				_series.IptvServiceAccountId,
+				_series.Id,
+				SeasonNumber,
+				EpisodeNumber);
+			_durationSeconds = _episodeProgress?.DurationSeconds ?? _durationSeconds;
+		}
+		catch (ObjectDisposedException)
+		{
+		}
+		catch (Exception ex)
+		{
+			Logger.LogDebug(
+				ex,
+				"Could not persist episode progress for episode {EpisodeTitle} ({EpisodeId}).",
+				_episode.Title,
+				_episode.EpisodeId);
+		}
+		finally
+		{
+			if (lockTaken)
+			{
+				_progressSaveLock.Release();
+			}
+		}
+	}
+
+	private static double? GetSnapshotDurationSeconds(PlayerSnapshot snapshot) =>
+		snapshot.LengthMilliseconds > 0
+			? snapshot.LengthMilliseconds / 1000d
+			: null;
+
+	private string? GetNextEpisodePlayUrl()
+	{
+		if (_nextEpisode is null)
+		{
+			return null;
+		}
+
+		var nextSeasonNumber = FindSeasonNumber(_seriesInfo, _nextEpisode);
+		if (nextSeasonNumber <= 0)
+		{
+			nextSeasonNumber = SeasonNumber;
+		}
+
+		return $"/series/{SeriesItemId}/season/{nextSeasonNumber}/episodes/{_nextEpisode.EpisodeNum}/play/start";
+	}
+
+	private EpisodeStream? GetEpisode(SeriesInfo seriesInfo, int seasonNumber, int episodeNumber) =>
+		seriesInfo.Episodes.TryGetValue(seasonNumber.ToString(CultureInfo.InvariantCulture), out var episodes)
+			? episodes.FirstOrDefault(episode => episode.EpisodeNum == episodeNumber)
+			: null;
+
+	private EpisodeStream? GetNextEpisode(SeriesInfo seriesInfo, int seasonNumber, int episodeNumber)
+	{
+		if (seriesInfo.Episodes.TryGetValue(seasonNumber.ToString(CultureInfo.InvariantCulture), out var episodes))
+		{
+			var nextInSeason = episodes
+				.Where(episode => episode.EpisodeNum > episodeNumber)
+				.OrderBy(episode => episode.EpisodeNum)
+				.FirstOrDefault();
+			if (nextInSeason is not null)
+			{
+				return nextInSeason;
+			}
+		}
+
+		var nextSeason = seriesInfo.Episodes
+			.Select(entry => new
+			{
+				SeasonNumber = ParseSeasonNumber(entry.Key),
+				Episodes = entry.Value
+			})
+			.Where(entry => entry.SeasonNumber > seasonNumber)
+			.OrderBy(entry => entry.SeasonNumber)
+			.FirstOrDefault(entry => entry.Episodes.Count > 0);
+
+		return nextSeason?.Episodes
+			.OrderBy(episode => episode.EpisodeNum == 1 ? 0 : 1)
+			.ThenBy(episode => episode.EpisodeNum)
+			.FirstOrDefault();
+	}
+
+	private static int FindSeasonNumber(SeriesInfo? seriesInfo, EpisodeStream episode)
+	{
+		if (seriesInfo is null)
+		{
+			return 0;
+		}
+
+		foreach (var season in seriesInfo.Episodes)
+		{
+			if (season.Value.Any(entry => string.Equals(entry.EpisodeId, episode.EpisodeId, StringComparison.Ordinal)))
+			{
+				return ParseSeasonNumber(season.Key);
+			}
+		}
+
+		return 0;
+	}
+
+	private static int ParseSeasonNumber(string value) =>
+		int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+			? parsed
+			: 0;
+
+	private string GetEpisodeDisplayTitle(EpisodeStream episode)
+	{
+		var seasonNumber = FindSeasonNumber(_seriesInfo, episode);
+		if (seasonNumber <= 0)
+		{
+			seasonNumber = SeasonNumber;
+		}
+
+		return $"S{seasonNumber:00}E{episode.EpisodeNum:00} - {GetEpisodeTitle(episode)}";
+	}
+
+	private string GetEpisodeTitle(EpisodeStream episode)
+	{
+		var title = episode.Title.Trim();
+		var match = EpisodeReferencePattern.Match(title);
+		if (match.Success)
+		{
+			var afterReference = TrimEpisodeTitleSeparators(title[(match.Index + match.Length)..]);
+			if (!string.IsNullOrWhiteSpace(afterReference))
+			{
+				return afterReference;
+			}
+
+			title = TrimEpisodeTitleSeparators(title[..match.Index]);
+		}
+
+		return string.IsNullOrWhiteSpace(title) ? L["Media_EpisodeNumber", episode.EpisodeNum] : title;
+	}
+
+	private static string TrimEpisodeTitleSeparators(string value) =>
+		value.Trim().TrimStart('-', ':', '|').Trim();
+
+	private static double? GetEpisodeDurationSeconds(EpisodeStream episode)
+	{
+		if (episode.Info?.DurationSeconds is > 0)
+		{
+			return episode.Info.DurationSeconds.Value;
+		}
+
+		var duration = episode.Info?.Duration;
+		if (string.IsNullOrWhiteSpace(duration))
+		{
+			return null;
+		}
+
+		duration = duration.Trim();
+		if (TimeSpan.TryParse(duration, CultureInfo.InvariantCulture, out var timeSpan)
+			&& timeSpan.TotalSeconds > 0)
+		{
+			return timeSpan.TotalSeconds;
+		}
+
+		return double.TryParse(duration, NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes) && minutes > 0
+			? minutes * 60
+			: null;
+	}
+}

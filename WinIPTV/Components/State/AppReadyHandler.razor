@@ -1,0 +1,28 @@
+@inject IJSRuntime JS
+@inject MainForm MainForm
+
+@code {
+
+	[Parameter]
+	public RenderFragment? ChildContent { get; set; }
+
+	public bool _contentVisible;
+
+	protected async override Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			_contentVisible = true;
+			await JS.InvokeVoidAsync("showContent");
+			StateHasChanged();
+		}
+	}
+}
+
+@if (_contentVisible)
+{
+	<div class="app-ready-wrapper">
+		@ChildContent
+	</div>
+}
+
