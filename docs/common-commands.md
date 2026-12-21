@@ -41,7 +41,7 @@ The Visual Studio `FolderProfile` is configured as follows:
 - Deployment mode: self-contained
 - Target runtime: `win-x64`
 - Produce single file: enabled
-- ReadyToRun compilation: enabled
+- ReadyToRun compilation: disabled to reduce the self-contained installer size
 - Target location: `WinIPTV/bin/Release/net10.0-windows/publish/win-x64`
 
 This bundles the .NET runtime with the app; end users do not need to install the .NET runtime or SDK. The publish output contains the app's native LibVLC and SQLite files as well.

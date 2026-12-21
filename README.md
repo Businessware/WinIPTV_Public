@@ -56,6 +56,8 @@ Displayed M3U list courtesy of: https://github.com/iptv-org/iptv.
 
 Download the latest **WinIPTVSetup** `.exe` from the repository's GitHub **Releases** page. The installer is for **Windows x64 only**. It installs the self-contained .NET 10 app and its native LibVLC and SQLite files; users do not need to install the .NET runtime or SDK.
 
+Some standard LibVLC plugins that WinIPTV does not need have been omitted to reduce the installation footprint. The trimmed set includes stream-output and scripting features, plus selected specialist protocols and media formats; common IPTV playback support remains included.
+
 Setup installs the app to `%ProgramFiles%\WinIPTV` and does not show an installation-folder selection page.
 
 The installer checks for the Microsoft Edge WebView2 Runtime. If it is missing, setup downloads and silently installs the Evergreen Runtime. This requires an internet connection during installation. Setup installs for all users and requires administrator privileges.
