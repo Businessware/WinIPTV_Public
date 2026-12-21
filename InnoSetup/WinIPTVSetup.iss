@@ -1,8 +1,8 @@
 #define MyAppName "WinIPTV"
 #define MyAppPublisher "Businessware Architects"
-#define MyAppURL "https://win-iptv.com"
+#define MyAppURL "https://github.com/Businessware/WinIPTV_Public"
 #define MyAppExeName "WinIPTV.exe"
-#define PublishDir "..\WinIPTV\bin\Release\net10.0-windows\publish\win-x64"
+#define PublishDir "..\WinIPTV_Public\bin\Release\net10.0-windows\publish\win-x64"
 #define PublishedExe PublishDir + "\" + MyAppExeName
 #define MyAppFileVersion GetVersionNumbersString(PublishedExe)
 #define ProductVersion GetFileProductVersion(PublishedExe)
